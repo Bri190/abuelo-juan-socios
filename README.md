@@ -15,15 +15,11 @@ Prototipo funcional con tres partes: la app del cliente, el validador de caja pa
 
 > Importante: en este prototipo cada celular o navegador guarda sus propios datos. Un cliente que reserva su membresía en su teléfono no aparece en el panel de otro dispositivo. Para usarla con clientes reales hay que conectarla a un servidor compartido (ver "Siguiente paso").
 
-| Cuenta | Usuario | Contraseña |
-|---|---|---|
-| Cliente Premium | lucia@demo.ec | Cafe2026 |
-| Cliente Básica | carlos@demo.ec | Cafe2026 |
-| Cliente sin membresía | daniela@demo.ec | Cafe2026 |
-| Administrador | admin | AbueloJuan2026 |
-| Trabajador (caja) | caja1 | AbueloJuan2026 |
+### Primer uso
 
-En **Panel → Pruebas** puedes adelantar el reloj 1, 12 o 24 horas para ver los bloqueos y la caducidad al 1 de enero, y también volver a los datos de demostración.
+- La app no trae cuentas ni contraseñas de fábrica.
+- **Clientes:** crean su cuenta con "Crea tu cuenta".
+- **Administración:** la primera vez que se abre **Acceso del personal** en un dispositivo, el panel pide crear la cuenta de administración con nombre, usuario y contraseña propios. Después, desde **Personal**, se crean los usuarios de caja (rol Trabajador).
 
 ## Qué funciona de verdad y qué está simulado
 
