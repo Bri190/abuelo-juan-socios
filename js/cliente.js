@@ -1,0 +1,737 @@
+/* App del cliente: acceso, inicio, mi café diario, revuelve tu día, historial y perfil. */
+const Cliente = (() => {
+  const { $, $$, esc, api, aviso, aro, ahora, fecha, hora, fechaHora, dinero, iniciales, enviarFormulario, alSalir, LOGO, DIA } = App;
+  const raiz = () => $('#app');
+  const MENU_LOCAL = 'https://abuelojuanmenu.blogspot.com/2022/10/menu-abuelo-juan-ambato.html';
+  const FOTO_ACCESO = 'assets/fotos/acceso.jpg';
+  const img = (url, w = 600) => !url ? '' : /^https?:/.test(url) ? `${url}${url.includes('?') ? '&' : '?'}w=${w}&q=70&auto=format&fit=crop` : url;
+
+  const ICONOS = {
+    inicio: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
+    cafe: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3.5c0 1 1 1.5 1 2.5M11.5 3.5c0 1 1 1.5 1 2.5"/>',
+    revuelve: '<circle cx="12" cy="12" r="8"/><path d="M12 8.5a3.5 3.5 0 1 1-3.4 4.3"/><path d="M12 12h.01"/>',
+    historial: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5M12 8v4l3 2"/>',
+    perfil: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>'
+  };
+  const icono = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS[n]}</svg>`;
+
+  let estado = null;
+
+  async function mostrar(seccion, sub) {
+    const publicas = ['entrar', 'registro', 'recuperar'];
+    if (publicas.includes(seccion)) {
+      if (App.sesiones.cliente()) { location.hash = '#/inicio'; return; }
+      return ({ entrar: vistaEntrar, registro: vistaRegistro, recuperar: vistaRecuperar })[seccion]();
+    }
+    if (!App.sesiones.cliente()) { location.hash = '#/entrar'; return; }
+    const vistas = { inicio: vistaInicio, cafe: vistaCafe, revuelve: vistaRevuelve, historial: vistaHistorial, perfil: vistaPerfil, membresia: vistaMembresia };
+    const vista = vistas[seccion] || vistaInicio;
+    try { estado = await api('cliente/estado'); } catch (e) { return; }
+    marco(seccion in vistas ? seccion : 'inicio');
+    await vista(sub);
+    // si otra pestaña (p. ej. la caja) cambia algo, refrescamos
+    const alCambiar = ev => { if (ev.key === 'abuelojuan_db_v1' && !document.hidden) refrescarSuave(); };
+    window.addEventListener('storage', alCambiar);
+    alSalir(() => window.removeEventListener('storage', alCambiar));
+  }
+
+  let refrescando = false;
+  async function refrescarSuave() {
+    if (refrescando) return; refrescando = true;
+    try {
+      const nuevo = await api('cliente/estado');
+      const firma = e => JSON.stringify([e.beneficio, e.membresia && e.membresia.estado, e.solicitud && e.solicitud.estado, e.frase && e.frase.fecha, e.pendiente && e.pendiente.estado]);
+      if (firma(nuevo) !== firma(estado)) App.navegar();
+    } catch {} finally { refrescando = false; }
+  }
+
+  function marco(activa) {
+    const c = estado.cliente;
+    const h = new Date(ahora()).getHours();
+    const saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+    const enlaces = [['inicio', 'Inicio'], ['cafe', 'Mi café'], ['revuelve', 'Revuelve'], ['historial', 'Historial'], ['perfil', 'Perfil']];
+    raiz().innerHTML = `<div class="cliente">
+      <nav class="navegacion" aria-label="Principal">
+        <a class="marca-nav" href="#/inicio" aria-label="Inicio"><img src="${LOGO}" alt="Abuelo Juan, Cafetería y Parrillada"></a>
+        ${enlaces.map(([r, t]) => `<a href="#/${r}" class="${activa === r || (activa === 'membresia' && r === 'perfil') ? 'activo' : ''}" ${activa === r ? 'aria-current="page"' : ''}>${icono(r)}<span>${t}</span></a>`).join('')}
+      </nav>
+      <div>
+        <header class="cabecera">
+          <img class="marca" src="${LOGO}" alt="Abuelo Juan">
+          <div class="quien"><p>${saludo},</p><h1>${esc(c.nombres.split(' ')[0])}</h1></div>
+          <a class="avatar" href="#/perfil" aria-label="Mi perfil">${c.foto ? `<img src="${c.foto}" alt="">` : esc(iniciales(c.nombres, c.apellidos))}</a>
+        </header>
+        <main class="contenido" id="vista"></main>
+      </div>
+    </div>`;
+  }
+  const vista = () => $('#vista');
+
+  // ======================= ACCESO =======================
+  function pantallaAcceso(html) {
+    raiz().innerHTML = `<div class="acceso">
+      <aside class="acceso-foto" style="background-image:url('${FOTO_ACCESO}')">
+        <blockquote>Un café al día, una razón para sonreír.</blockquote>
+        <p>El programa de socios de Abuelo Juan: tu bebida de cada día, todo el año, con solo mostrar tu código en caja.</p>
+      </aside>
+      <section class="acceso-form"><img class="acceso-logo" src="${LOGO}" alt="Abuelo Juan, Cafetería y Parrillada">${html}</section>
+    </div>`;
+  }
+
+  function vistaEntrar() {
+    pantallaAcceso(`
+      <h1>Hola de nuevo</h1>
+      <p class="nota">Entra con tu correo o tu número de cédula.</p>
+      <form id="f" novalidate>
+        <div class="error-form oculto" role="alert"></div>
+        <div class="campo"><label for="u">Correo o cédula</label><input id="u" name="usuario" autocomplete="username" required></div>
+        <div class="campo"><label for="p">Contraseña</label><input id="p" name="password" type="password" autocomplete="current-password" required></div>
+        <button class="btn ancho" type="submit">Entrar</button>
+      </form>
+      <div class="acceso-pie">
+        <a href="#/recuperar">Olvidé mi contraseña</a>
+        <span>¿Primera vez? <a href="#/registro"><b>Crea tu cuenta</b></a></span>
+        <a href="#/personal" class="nota">Acceso del personal</a>
+      </div>
+      <details class="demo"><summary>Cuentas de demostración <span class="simulado">Prototipo</span></summary>
+        <p class="nota" style="margin-top:.5rem">Contraseña de clientes: <b>Cafe2026</b></p>
+        <div class="botones">
+          <button class="btn chico claro" data-demo="lucia@demo.ec">Lucía · Premium</button>
+          <button class="btn chico claro" data-demo="carlos@demo.ec">Carlos · Básica</button>
+          <button class="btn chico claro" data-demo="daniela@demo.ec">Daniela · sin membresía</button>
+        </div>
+      </details>`);
+    $$('[data-demo]').forEach(b => b.onclick = () => { $('#u').value = b.dataset.demo; $('#p').value = 'Cafe2026'; $('#f').requestSubmit(); });
+    enviarFormulario($('#f'), async d => {
+      const r = await api('auth/login', d, 'cliente');
+      App.sesiones.poner('cliente', r.token);
+      location.hash = '#/inicio';
+    });
+  }
+
+  function vistaRegistro() {
+    pantallaAcceso(`
+      <h1>Crea tu cuenta</h1>
+      <p class="nota">Tu cuenta y tu membresía son personales: una por persona, ligadas a tu identificación.</p>
+      <form id="f" novalidate>
+        <div class="error-form oculto" role="alert"></div>
+        <div class="fila-campos">
+          <div class="campo"><label for="n">Nombres</label><input id="n" name="nombres" autocomplete="given-name" required></div>
+          <div class="campo"><label for="a">Apellidos</label><input id="a" name="apellidos" autocomplete="family-name" required></div>
+        </div>
+        <div class="campo"><label for="i">Cédula o pasaporte</label><input id="i" name="identificacion" inputmode="text" required><small>La cédula se valida con su dígito verificador.</small></div>
+        <div class="campo"><label for="e">Correo electrónico</label><input id="e" name="email" type="email" autocomplete="email" required></div>
+        <div class="fila-campos">
+          <div class="campo"><label for="t">Teléfono</label><input id="t" name="telefono" type="tel" autocomplete="tel" placeholder="09XXXXXXXX" required></div>
+          <div class="campo"><label for="fn">Fecha de nacimiento</label><input id="fn" name="nacimiento" type="date" required></div>
+        </div>
+        <div class="campo"><label for="p">Contraseña</label><input id="p" name="password" type="password" autocomplete="new-password" required><small>Mínimo 8 caracteres, con letras y números.</small></div>
+        <label class="check"><input type="checkbox" name="acepto" required> <span>Acepto que Abuelo Juan use mis datos solo para administrar mi membresía, según la Ley Orgánica de Protección de Datos Personales.</span></label>
+        <button class="btn ancho" type="submit">Crear cuenta</button>
+      </form>
+      <div class="acceso-pie"><span>¿Ya tienes cuenta? <a href="#/entrar"><b>Entra aquí</b></a></span></div>`);
+    enviarFormulario($('#f'), async d => {
+      if (!d.acepto) throw new Error('Debes aceptar el tratamiento de tus datos para continuar.');
+      const r = await api('auth/registro', d, 'cliente');
+      App.sesiones.poner('cliente', r.token);
+      aviso('¡Bienvenido a Abuelo Juan! Elige tu membresía para empezar.');
+      location.hash = '#/membresia';
+    });
+  }
+
+  function vistaRecuperar() {
+    pantallaAcceso(`
+      <h1>Recupera tu acceso</h1>
+      <p class="nota">Te enviaremos un código de 6 dígitos a tu correo.</p>
+      <form id="f1" novalidate>
+        <div class="error-form oculto" role="alert"></div>
+        <div class="campo"><label for="e">Correo electrónico</label><input id="e" name="email" type="email" required></div>
+        <button class="btn ancho" type="submit">Enviar código</button>
+      </form>
+      <form id="f2" class="oculto" novalidate>
+        <div class="error-form oculto" role="alert"></div>
+        <div class="campo"><label for="c">Código recibido</label><input id="c" name="codigo" inputmode="numeric" maxlength="6" required></div>
+        <div class="campo"><label for="p">Nueva contraseña</label><input id="p" name="password" type="password" autocomplete="new-password" required><small>Mínimo 8 caracteres, con letras y números.</small></div>
+        <button class="btn ancho" type="submit">Guardar y entrar</button>
+      </form>
+      <div id="bandeja"></div>
+      <div class="acceso-pie"><a href="#/entrar">Volver a entrar</a></div>`);
+    let email = '';
+    enviarFormulario($('#f1'), async d => {
+      const r = await api('auth/recuperar', d, 'cliente');
+      email = d.email.trim().toLowerCase();
+      aviso(r.mensaje);
+      $('#f1').classList.add('oculto'); $('#f2').classList.remove('oculto');
+      const { correos } = await api('sim/correos', {}, 'cliente');
+      const ultimo = correos.find(c => c.para === email);
+      $('#bandeja').innerHTML = `<div class="bandeja"><span class="simulado">Correo simulado</span>
+        ${ultimo ? `<p style="margin-top:.5rem"><b>${esc(ultimo.asunto)}</b></p><p>${esc(ultimo.cuerpo)}</p>` : '<p style="margin-top:.5rem">No llegó ningún correo: esa dirección no está registrada.</p>'}
+        <p class="nota" style="margin-top:.4rem">En producción este mensaje llega al correo del cliente.</p></div>`;
+    });
+    enviarFormulario($('#f2'), async d => {
+      const r = await api('auth/restablecer', { ...d, email }, 'cliente');
+      App.sesiones.poner('cliente', r.token);
+      aviso('Contraseña actualizada.');
+      location.hash = '#/inicio';
+    });
+  }
+
+  // ======================= INICIO =======================
+  function bloqueEstado() {
+    const e = estado, m = e.membresia;
+    if (!m) {
+      return `<section class="socio">
+        <div><span class="sello">Sin membresía</span><h2>Tu café de cada día te espera</h2>
+          <p class="nota" style="margin-top:.4rem">Con una membresía anual tienes una bebida gratis cada 24 horas, del 1 de enero al 31 de diciembre.</p></div>
+        <div>${e.pendiente ? `<p style="margin-bottom:12px">Tu membresía ${esc(planNombre(e.pendiente.plan))} ${e.pendiente.anio} está <b>pendiente de pago</b>. Acércate a caja con tu cédula.</p>` : ''}
+          <a class="btn sobre-azul" href="#/membresia">${e.pendiente ? 'Ver mi solicitud' : 'Ver membresías'}</a></div>
+      </section>`;
+    }
+    const b = e.beneficio, sol = e.solicitud;
+    let derecha;
+    if (sol) derecha = `<div class="socio-estado">${aro({ titulo: 'Listo', sub: 'en caja' })}<div class="texto"><strong>${esc(sol.bebida.nombre)} por canjear</strong><span class="nota">Muestra tu código al barista.</span><a class="btn sobre-azul" href="#/cafe">Mostrar mi código</a></div></div>`;
+    else if (b.disponible) derecha = `<div class="socio-estado">${aro({ titulo: 'Hoy', sub: 'disponible' })}<div class="texto"><strong>Tu café de hoy está disponible</strong><span class="nota">Elige tu bebida y canjéala en caja.</span><a class="btn" href="#/cafe">Elegir mi café</a></div></div>`;
+    else derecha = `<div class="socio-estado">${aro({ fin: b.proximo, sub: 'para el próximo' })}<div class="texto"><strong>Ya disfrutaste tu ${esc(nombreBebida(b.ultimo.bebidaId).toLowerCase())}</strong><span class="nota">Tu próxima bebida: ${diaRelativo(b.proximo)}, ${hora(b.proximo)}</span></div></div>`;
+    return `<section class="socio">
+      <div>
+        <div class="plan-linea"><span class="sello">Socio ${esc(m.planNombre)}</span><span class="nota">${m.anio}</span></div>
+        <h2>Membresía ${esc(m.planNombre)}</h2>
+        <p class="nota">Vigente hasta el 31 de diciembre de ${m.anio}</p>
+        <div class="incluye">${e.bebidas.map(x => `<span>${esc(x.nombre)}</span>`).join('')}</div>
+      </div>
+      ${derecha}
+    </section>`;
+  }
+  const planNombre = id => (estado.planes.find(p => p.id === id) || {}).nombre || id;
+  const nombreBebida = id => (estado.catalogo.find(b => b.id === id) || {}).nombre || id;
+  function diaRelativo(t) {
+    const d = new Date(t), hoy = new Date(ahora());
+    const man = new Date(hoy); man.setDate(hoy.getDate() + 1);
+    if (d.toDateString() === hoy.toDateString()) return 'hoy';
+    if (d.toDateString() === man.toDateString()) return 'mañana';
+    return 'el ' + d.toLocaleDateString('es-EC', { weekday: 'long' });
+  }
+
+  function vistaInicio() {
+    const e = estado, m = e.membresia;
+    const diasFin = m ? Math.ceil((m.vence - ahora()) / DIA) : null;
+    const renovar = m && diasFin <= 45 && !e.siguiente;
+    const f = e.frase;
+    vista().innerHTML = `
+      ${bloqueEstado()}
+      ${renovar ? `<div class="aviso-renovar"><p><b>Tu membresía termina en ${diasFin} ${diasFin === 1 ? 'día' : 'días'}.</b> Las membresías van del 1 de enero al 31 de diciembre. Renueva para ${m.anio + 1} y empieza el año con tu café.</p><a class="btn azul chico" href="#/membresia">Renovar</a></div>` : ''}
+      ${e.siguiente ? `<div class="aviso-renovar"><p>Tu membresía ${esc(planNombre(e.siguiente.plan))} ${e.siguiente.anio} está <b>${e.siguiente.estado === 'activa' ? 'lista' : 'pendiente de pago'}</b>.</p></div>` : ''}
+      <div class="dos-col seccion">
+        <section class="frase-dia">
+          <span class="etiqueta">Revuelve tu día</span>
+          ${f && f.bloqueada
+            ? `<blockquote>${esc(f.texto)}</blockquote><p class="nota">Nueva frase en <b data-cuenta="${f.proxima}">${App.cuenta(f.proxima - ahora())}</b></p>`
+            : `<h3 style="font-size:1.3rem">Tu frase de hoy está en el fondo de la taza</h3><p class="nota">Revuelve el café y descubre qué te dice el día. Una frase cada 24 horas.</p><a class="btn azul" href="#/revuelve" style="justify-self:start">Revolver mi café</a>`}
+        </section>
+        <section class="frase-dia">
+          <span class="etiqueta">Así funciona</span>
+          <ol class="nota" style="margin:0;padding-left:1.1rem;display:grid;gap:.4rem">
+            <li>Elige tu bebida en <b>Mi café</b>.</li>
+            <li>Muestra tu código en vivo al barista. Se renueva cada 30 segundos.</li>
+            <li>Disfruta. Tu siguiente bebida se habilita 24 horas después del canje.</li>
+          </ol>
+        </section>
+      </div>
+      <section class="seccion">
+        <div class="seccion-cab"><h2>Nuestra barra</h2>${m ? '' : '<a href="#/membresia">Ver planes</a>'}</div>
+        <div class="tira">${e.catalogo.map(b => {
+          const incluida = m ? e.bebidas.some(x => x.id === b.id) : true;
+          const etiqueta = !m ? '' : incluida ? '' : `<span class="bloqueo">${esc(b.planes.map(planNombre).join(' / '))}</span>`;
+          return `<article class="bebida-mini ${incluida ? '' : 'no-incluida'}"><img src="${img(b.foto, 400)}" alt="${esc(b.nombre)}" loading="lazy">${etiqueta}<div><h3>${esc(b.nombre)}</h3></div></article>`;
+        }).join('')}</div>
+      </section>
+      <section class="seccion">
+        <a class="menu-local" href="${MENU_LOCAL}" target="_blank" rel="noopener">
+          <div><span class="etiqueta">Cafetería & Parrillada</span><h3>Ver el menú del local</h3><p class="nota">La carta completa de Abuelo Juan, Ambato.</p></div>
+          <span class="flecha" aria-hidden="true">↗</span>
+        </a>
+      </section>
+      <p class="nota" style="text-align:center;margin:36px 0 8px">Abuelo Juan · Cafetería & Parrillada</p>`;
+    App.alVencer = () => App.navegar();
+  }
+
+  // ======================= MI CAFÉ DIARIO =======================
+  async function vistaCafe(sub) {
+    const e = estado;
+    App.alVencer = () => App.navegar();
+    if (!e.membresia) {
+      vista().innerHTML = `<h1>Mi café diario</h1><div class="bloqueado seccion">${aro({ titulo: '—', sub: 'sin membresía' })}
+        <h2>Necesitas una membresía activa</h2><p class="nota">Con la membresía Básica o Premium tienes una bebida al día durante todo el año.</p>
+        <a class="btn sobre-azul" href="#/membresia">${e.pendiente ? 'Ver mi solicitud' : 'Elegir membresía'}</a></div>`;
+      return;
+    }
+    if (e.solicitud) return pantallaQR();
+    const cerrada = e.ultimaCerrada;
+    if (cerrada && cerrada.estado === 'canjeada' && ahora() - cerrada.cerrada < 90000) return pantallaExito(cerrada);
+    if (cerrada && cerrada.estado === 'rechazada' && ahora() - cerrada.cerrada < 10 * 60000 && e.beneficio.disponible && sub !== 'elegir') {
+      vista().innerHTML = `<h1>Mi café diario</h1><div class="bloqueado seccion"><h2>El canje no se completó</h2>
+        <p class="nota">Motivo: ${esc(cerrada.motivo)}</p><p class="nota">Tu beneficio de hoy sigue disponible.</p>
+        <a class="btn sobre-azul" href="#/cafe/elegir">Intentar de nuevo</a></div>`;
+      return;
+    }
+    if (!e.beneficio.disponible) {
+      const b = e.beneficio;
+      vista().innerHTML = `<h1>Mi café diario</h1>
+        <div class="bloqueado seccion">${aro({ fin: b.proximo, clase: 'grande', sub: 'para tu próximo café' })}
+          <h2>Ya disfrutaste tu ${esc(nombreBebida(b.ultimo.bebidaId).toLowerCase())} de hoy</h2>
+          <p class="nota">Lo canjeaste ${fechaHora(b.ultimo.fecha)}. Tu siguiente bebida se habilita 24 horas después: ${diaRelativo(b.proximo)}, ${hora(b.proximo)}</p>
+          <a class="btn sobre-azul" href="#/revuelve">Mientras tanto, revuelve tu día</a>
+        </div>`;
+      return;
+    }
+    const sel = sub && sub !== 'elegir' ? e.bebidas.find(b => b.id === sub) : null;
+    if (sel) {
+      vista().innerHTML = `<p><a href="#/cafe">← Elegir otra bebida</a></p>
+        <div class="detalle-bebida seccion" style="margin-top:14px">
+          <img src="${img(sel.foto, 1000)}" alt="${esc(sel.nombre)}">
+          <div class="texto">
+            <span class="etiqueta">Incluido en tu membresía ${esc(e.membresia.planNombre)}</span>
+            <h2>${esc(sel.nombre)}</h2>
+            <p>${esc(sel.descripcion)}</p>
+            <p class="nota">Al confirmar se genera tu código para canjear en caja. Después del canje, tu siguiente bebida estará disponible en 24 horas.</p>
+            <div class="acciones"><button class="btn" id="confirmar">Confirmar mi ${esc(sel.nombre.toLowerCase())}</button><a class="btn claro" href="#/cafe">Cambiar</a></div>
+          </div>
+        </div>`;
+      $('#confirmar').onclick = async ev => {
+        ev.target.disabled = true;
+        try { await api('cliente/canje/solicitar', { bebidaId: sel.id }); location.hash = '#/cafe'; App.navegar(); }
+        catch (er) { aviso(er.message, true); ev.target.disabled = false; }
+      };
+      return;
+    }
+    vista().innerHTML = `<h1>Mi café diario</h1>
+      <p class="nota" style="margin-top:.3rem">Elige la bebida de hoy. Tu membresía ${esc(e.membresia.planNombre)} incluye ${e.bebidas.length} ${e.bebidas.length === 1 ? 'opción' : 'opciones'}.</p>
+      <div class="menu-bebidas seccion">${e.bebidas.map(b => `
+        <a class="bebida" href="#/cafe/${b.id}" style="text-decoration:none;color:inherit">
+          <img src="${img(b.foto, 500)}" alt="" loading="lazy"><div><h3>${esc(b.nombre)}</h3><p>${esc(b.descripcion)}</p></div></a>`).join('')}</div>`;
+  }
+
+  function pantallaQR() {
+    const s = estado.solicitud;
+    vista().innerHTML = `<h1>Mi café diario</h1>
+      <div class="qr-vista seccion">
+        <div class="qr-tarjeta" id="tarjeta">
+          <div class="cab"><img src="${img(s.bebida.foto, 120)}" alt=""><div><span class="etiqueta">Tu bebida de hoy</span><h3>${esc(s.bebida.nombre)}</h3></div></div>
+          <div id="qr-zona" style="display:grid;justify-items:center;gap:10px;width:100%"><div class="girador"></div></div>
+        </div>
+        <p class="nota" style="max-width:40ch;text-align:center">Muestra esta pantalla al barista. El código cambia cada 30 segundos y solo sirve una vez, así que una captura de pantalla no funciona.</p>
+        <button class="enlace" id="cancelar">Cambiar de bebida</button>
+      </div>`;
+    let renovarEn = 0, vivo = true, wake = null;
+    const zona = $('#qr-zona');
+    async function emitir() {
+      try {
+        const r = await api('cliente/canje/token');
+        if (!vivo) return;
+        if (r.escaneada) return mostrarEscaneada();
+        zona.innerHTML = `<div class="qr-marco"><canvas id="qr" aria-label="Código QR de canje"></canvas></div>
+          <div class="qr-vivo" aria-hidden="true"><span>EN VIVO</span><span data-reloj></span></div>
+          <div><span class="nota">Código manual</span><div class="codigo-manual">${r.codigo.slice(0, 3)} ${r.codigo.slice(3)}</div></div>
+          <div class="renovacion" aria-hidden="true"><i id="barra" style="width:100%"></i></div>
+          <span class="nota" id="renueva"></span>`;
+        QR.dibujar($('#qr'), r.token, { tamano: Math.min(240, window.innerWidth - 120) });
+        $('#qr').dataset.token = r.token;   // usado por la caja de prueba en el mismo equipo
+        renovarEn = ahora() + 30000;
+      } catch (e) { if (vivo) aviso(e.message, true); }
+    }
+    function mostrarEscaneada() {
+      zona.innerHTML = `<div class="espera"><div class="girador"></div><h3>El barista está confirmando tu canje</h3><p class="nota">No cierres esta pantalla.</p></div>`;
+      $('#cancelar').classList.add('oculto');
+    }
+    emitir();
+    const reloj = setInterval(async () => {
+      const falta = renovarEn - ahora();
+      const barra = $('#barra'), txt = $('#renueva');
+      if (barra) { barra.style.width = Math.max(0, falta / 300) + '%'; txt.textContent = `Se renueva en ${Math.max(0, Math.ceil(falta / 1000))} s`; }
+      if (renovarEn && falta <= 0) { renovarEn = 0; emitir(); }
+    }, 1000);
+    // consultar el estado: ¿ya lo escanearon o confirmaron?
+    const sondeo = setInterval(async () => {
+      try {
+        const n = await api('cliente/estado');
+        if (!vivo) return;
+        if (!n.solicitud) { estado = n; vivo = false; App.navegar(); }
+        else if (n.solicitud.estado === 'escaneada' && !$('.espera')) { renovarEn = 0; mostrarEscaneada(); }
+        else if (n.solicitud.estado === 'pendiente' && $('.espera')) { emitir(); $('#cancelar').classList.remove('oculto'); }
+      } catch {}
+    }, 1500);
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => wake = w).catch(() => {});
+    $('#cancelar').onclick = async () => { vivo = false; await api('cliente/canje/cancelar'); location.hash = '#/cafe'; App.navegar(); };
+    alSalir(() => { vivo = false; clearInterval(reloj); clearInterval(sondeo); if (wake) wake.release(); });
+  }
+
+  function pantallaExito(c) {
+    const fin = c.cerrada + DIA;
+    vista().innerHTML = `<h1>Mi café diario</h1>
+      <div class="exito seccion"><img src="${img(c.bebida.foto, 300)}" alt="">
+        <h2>¡Canje confirmado! Disfruta tu ${esc(c.bebida.nombre.toLowerCase())}</h2>
+        <p class="nota">Canje registrado a las ${hora(c.cerrada)} en caja. Tu próxima bebida estará lista mañana a esta misma hora.</p>
+        ${aro({ fin, sub: 'para el próximo' })}
+        <a class="btn sobre-azul" href="#/revuelve">Revuelve tu día</a></div>`;
+  }
+
+  // ======================= REVUELVE TU DÍA =======================
+  function vistaRevuelve() {
+    const f = estado.frase, bloqueada = f && f.bloqueada;
+    vista().innerHTML = `<h1>Revuelve tu día</h1>
+      <p class="nota" style="margin-top:.3rem">Revuelve el café y lee lo que aparece en el centro de la taza. Una frase cada 24 horas.</p>
+      <div class="revuelve seccion">
+        <div class="escenario">
+          <div class="taza-caja"><canvas id="taza" aria-hidden="true"></canvas><p class="frase-taza" id="frase-taza" aria-live="polite"></p></div>
+          <button class="btn sobre-azul" id="revolver" ${bloqueada ? 'disabled' : ''}>${bloqueada ? 'Ya revolviste tu café de hoy' : 'Revolver mi café'}</button>
+        </div>
+        <div class="panel-frase" id="panel"></div>
+      </div>`;
+    const taza = Taza.crear($('#taza'));
+    alSalir(() => taza.detener());
+    const rs = () => taza.redibujar(); window.addEventListener('resize', rs); alSalir(() => window.removeEventListener('resize', rs));
+    if (bloqueada) { taza.quieta(true); $('#frase-taza').textContent = f.texto; $('#frase-taza').classList.add('visible'); panelFrase(f); }
+    else $('#panel').innerHTML = `<span class="etiqueta">Tu frase de hoy</span><h2>Todavía no la revelas</h2><p class="nota">Toca “Revolver mi café”. Cuando el remolino se calme, aparecerá tu frase. La puedes compartir o guardar como tarjeta.</p>`;
+    $('#revolver').onclick = async ev => {
+      ev.target.disabled = true;
+      let r;
+      try { r = await api('cliente/frase/revelar'); }
+      catch (e) { aviso(e.message, true); if (e.extra && e.extra.frase) { estado.frase = e.extra.frase; App.navegar(); } return; }
+      estado.frase = r.frase;
+      ev.target.textContent = 'Revolviendo…';
+      $('#frase-taza').textContent = r.frase.texto;
+      taza.revolver(() => { ev.target.textContent = 'Ya revolviste tu café de hoy'; panelFrase(r.frase); }, () => $('#frase-taza').classList.add('visible'));
+    };
+  }
+
+  function panelFrase(f) {
+    $('#panel').innerHTML = `<span class="etiqueta">Tu frase de hoy</span>
+      <blockquote>${esc(f.texto)}</blockquote>
+      <div class="temporizador">${aro({ fin: f.proxima, clase: 'en-claro', sub: '' }).replace('class="aro', 'style="width:64px;height:64px" class="aro')}<div><span class="nota">Nueva frase en</span><br><b data-cuenta="${f.proxima}">${App.cuenta(f.proxima - ahora())}</b></div></div>
+      <div class="acciones"><button class="btn" id="compartir">Compartir</button><button class="btn claro" id="guardar">Guardar tarjeta</button></div>
+      <div class="acciones" style="font-size:.9rem">
+        <a target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('“' + f.texto + '” · Revuelve tu día con Abuelo Juan ☕')}">WhatsApp</a>
+        <a target="_blank" rel="noopener" href="https://x.com/intent/post?text=${encodeURIComponent('“' + f.texto + '” · Abuelo Juan, Cafetería & Parrillada')}">X</a>
+      </div>
+      <p class="nota">Compartir o guardar no desbloquea otra frase.</p>`;
+    $('#guardar').onclick = () => vistaPrevia(f.texto);
+    $('#compartir').onclick = () => vistaPrevia(f.texto);
+  }
+
+  // pantalla "Comparte tu frase": muestra la tarjeta antes de compartirla o guardarla
+  async function vistaPrevia(texto) {
+    const d = document.createElement('dialog');
+    d.className = 'previa';
+    d.innerHTML = `<div class="previa-cuerpo"><h2>Comparte tu frase</h2>
+      <div class="previa-img"><div class="girador"></div></div>
+      <button class="btn azul ancho" id="pv-compartir" disabled>Compartir en redes</button>
+      <button class="btn linea ancho" id="pv-guardar" disabled>Guardar imagen</button>
+      <p class="nota" style="text-align:center">Si la imagen no se descarga, mantenla presionada y elige <b>Guardar imagen</b>.</p>
+      <button class="enlace" id="pv-cerrar">Volver</button></div>`;
+    document.body.appendChild(d); d.showModal();
+    d.addEventListener('close', () => d.remove());
+    $('#pv-cerrar', d).onclick = () => d.close();
+    const blob = await tarjetaFrase(texto);
+    const url = URL.createObjectURL(blob);
+    d.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 1000));
+    $('.previa-img', d).innerHTML = `<img src="${url}" alt="Tarjeta con la frase: ${esc(texto)}">`;
+    $('#pv-guardar', d).disabled = $('#pv-compartir', d).disabled = false;
+    $('#pv-guardar', d).onclick = () => { const a = document.createElement('a'); a.href = url; a.download = 'abuelo-juan-frase.png'; a.click(); };
+    $('#pv-compartir', d).onclick = async () => {
+      const archivo = new File([blob], 'abuelo-juan-frase.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+        try { await navigator.share({ files: [archivo], text: `“${texto}” · Abuelo Juan` }); } catch {}
+      } else if (navigator.share) {
+        try { await navigator.share({ text: `“${texto}” · Revuelve tu día con Abuelo Juan` }); } catch {}
+      } else {
+        try { await navigator.clipboard.writeText(`“${texto}” · Abuelo Juan`); } catch {}
+        aviso('Este navegador no comparte imágenes. Guarda la imagen y súbela a tus redes; la frase quedó copiada.');
+      }
+    };
+  }
+
+  // ---- tarjeta para compartir: 1080×1350 (formato vertical de Instagram) ----
+  const FOTO_TARJETA = 'assets/fotos/taza.jpg';
+  const cargarImagen = (src, cors) => new Promise(ok => {
+    const i = new Image(); if (cors) i.crossOrigin = 'anonymous';
+    i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src;
+  });
+  function grano(x, cx, cy, s, rot) {          // grano de café dibujado
+    x.save(); x.translate(cx, cy); x.rotate(rot);
+    const g = x.createLinearGradient(-s, -s, s, s); g.addColorStop(0, '#7A4A2A'); g.addColorStop(1, '#3B2214');
+    x.fillStyle = g; x.shadowColor = 'rgba(60,35,15,.35)'; x.shadowBlur = s * .6; x.shadowOffsetY = s * .25;
+    x.beginPath(); x.ellipse(0, 0, s, s * .7, 0, 0, Math.PI * 2); x.fill();
+    x.shadowColor = 'transparent'; x.strokeStyle = '#241309'; x.lineWidth = s * .14; x.lineCap = 'round';
+    x.beginPath(); x.moveTo(-s * .75, 0); x.bezierCurveTo(-s * .3, -s * .28, s * .3, s * .28, s * .75, 0); x.stroke();
+    x.restore();
+  }
+  // ---- flores decorativas: se recortan de las ilustraciones y se les quita el fondo ----
+  const FUENTES_FLORES = { ramo: 'assets/flores/ramo.webp', orquidea: 'assets/flores/orquidea.webp' };
+  // [fuente, x, y, ancho, alto] en píxeles de la imagen original
+  const RECORTES = {
+    lirios: ['ramo', 0, 465, 395, 420],
+    orquideas: ['ramo', 285, 365, 440, 400],
+    tulipanes: ['ramo', 175, 725, 385, 390],
+    colibri: ['ramo', 582, 472, 125, 140],
+    ramoBajo: ['ramo', 60, 930, 640, 378],
+    orquideaRoja: ['orquidea', 40, 185, 665, 630]
+  };
+  // cada combinación: [recorte, x, y, ancho en la tarjeta, giro, espejo]
+  // arriba caben ~330 px de alto a los lados del logo; abajo, ~300 px a los lados de la taza
+  const COMBINACIONES = [
+    [['lirios', 46, 875, 300, .08, false], ['orquideaRoja', 800, 92, 230, .35, false]],
+    [['orquideas', 770, 52, 262, 0, false], ['tulipanes', 52, 880, 300, -.05, false]],
+    [['orquideaRoja', 62, 925, 260, -.3, false], ['lirios', 735, 50, 300, -.1, true], ['colibri', 120, 190, 92, 0, true]],
+    [['tulipanes', 728, 880, 300, .05, true], ['orquideas', 48, 52, 262, 0, true], ['colibri', 880, 260, 95, 0, false]],
+    [['ramoBajo', 52, 990, 330, 0, false], ['orquideaRoja', 60, 92, 215, -.35, false], ['orquideaRoja', 800, 920, 230, .3, false]],
+    [['lirios', 735, 875, 300, -.08, true], ['orquideas', 770, 52, 262, 0, false], ['colibri', 110, 210, 90, 0, true]]
+  ];
+  const cacheFlores = {};
+  async function fuenteSinFondo(nombre) {
+    if (cacheFlores[nombre]) return cacheFlores[nombre];
+    const img = await cargarImagen(FUENTES_FLORES[nombre]);
+    if (!img) return null;
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+    const px = x.getImageData(0, 0, c.width, c.height), d = px.data;
+    // color de fondo: promedio de las esquinas superiores
+    let fr = 0, fg = 0, fb = 0;
+    [[4, 4], [c.width - 5, 4], [4, 40], [c.width - 5, 40]].forEach(([u, v]) => { const k = (v * c.width + u) * 4; fr += d[k] / 4; fg += d[k + 1] / 4; fb += d[k + 2] / 4; });
+    for (let i = 0; i < d.length; i += 4) {
+      const dist = Math.hypot(d[i] - fr, d[i + 1] - fg, d[i + 2] - fb);
+      const a = Math.min(1, Math.max(0, (dist - 16) / 34));   // cerca del fondo → transparente, con borde suave
+      d[i + 3] = Math.round(d[i + 3] * a);
+    }
+    x.putImageData(px, 0, 0);
+    return (cacheFlores[nombre] = c);
+  }
+  async function dibujarFlores(x, semilla) {
+    const combo = COMBINACIONES[semilla % COMBINACIONES.length];
+    for (const [nombre, dx, dy, ancho, giro, espejo] of combo) {
+      const [fuente, sx, sy, sw, sh] = RECORTES[nombre];
+      const src = await fuenteSinFondo(fuente);
+      if (!src) continue;
+      // se recorta y se difuminan los bordes del recorte para que no se vean cortes rectos
+      const r = document.createElement('canvas'); r.width = sw; r.height = sh;
+      const rc = r.getContext('2d'); rc.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
+      rc.globalCompositeOperation = 'destination-in';
+      const borde = .14;
+      let g = rc.createLinearGradient(0, 0, sw, 0);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(borde, '#000'); g.addColorStop(1 - borde, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      rc.fillStyle = g; rc.fillRect(0, 0, sw, sh);
+      g = rc.createLinearGradient(0, 0, 0, sh);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(borde, '#000'); g.addColorStop(1 - borde, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      rc.fillStyle = g; rc.fillRect(0, 0, sw, sh);
+      const alto = ancho * sh / sw;
+      x.save();
+      x.translate(dx + ancho / 2, dy + alto / 2); x.rotate(giro); if (espejo) x.scale(-1, 1);
+      x.shadowColor = 'rgba(70,40,20,.18)'; x.shadowBlur = 14; x.shadowOffsetY = 6;
+      x.drawImage(r, -ancho / 2, -alto / 2, ancho, alto);
+      x.restore();
+    }
+  }
+  const semillaDe = texto => { let h = 7; for (const ch of texto) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h + Math.floor(ahora() / DIA); };
+
+  async function tarjetaFrase(texto, conFoto = true, combo = null) {
+    const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d');
+    const SERIF = "'DM Serif Display', Georgia, serif", SANS = "Archivo, 'Segoe UI', sans-serif";
+    await Promise.all([document.fonts.load(`italic 80px 'DM Serif Display'`), document.fonts.load(`600 30px Archivo`)]).catch(() => {});
+    const [logo, foto] = await Promise.all([cargarImagen(LOGO), conFoto ? cargarImagen(FOTO_TARJETA, true) : null]);
+
+    // fondo de papel crema con luz suave arriba
+    let g = x.createRadialGradient(W / 2, 260, 80, W / 2, 500, 1100);
+    g.addColorStop(0, '#FBF6EE'); g.addColorStop(1, '#EFE4D2');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+
+    // foto de la taza: se multiplica sobre el crema, así su fondo blanco desaparece
+    if (foto) {
+      const zw = 960, zh = 480, zx = (W - zw) / 2, zy = 684;
+      const off = document.createElement('canvas'); off.width = zw; off.height = zh;
+      const o = off.getContext('2d');
+      // la foto completa, más pequeña, con la taza y las galletas centradas en la zona
+      o.fillStyle = '#fff'; o.fillRect(0, 0, zw, zh);
+      const dw = zw * .62, dh = dw * foto.height / foto.width;
+      o.drawImage(foto, (zw - dw) / 2, zh * .5 - dh * .45, dw, dh);
+      // aclarar el fondo grisáceo de la foto hasta blanco puro
+      const px = o.getImageData(0, 0, zw, zh), d = px.data;
+      for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, d[i + k] * 1.2);
+      o.putImageData(px, 0, 0);
+      // bordes difuminados en óvalo
+      o.globalCompositeOperation = 'destination-in';
+      o.save(); o.translate(zw / 2, zh * .52); o.scale(1, zh / zw * 1.05);
+      const m = o.createRadialGradient(0, 0, zw * .22, 0, 0, zw * .5);
+      m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+      o.fillStyle = m; o.fillRect(-zw, -zw, zw * 2, zw * 2); o.restore();
+      // se multiplica sobre el crema: lo blanco desaparece y queda solo la taza
+      x.save(); x.globalCompositeOperation = 'multiply'; x.drawImage(off, zx, zy); x.restore();
+    } else {
+      [[400, 1040, 30, .4], [520, 1080, 34, -.6], [660, 1030, 28, 1.1], [590, 990, 24, .2]].forEach(b => grano(x, ...b));
+    }
+    // granos sueltos junto a la taza y flores en las esquinas (cambian según la frase y el día)
+    [[372, 1150, 20, .5], [708, 1150, 18, -.8]].forEach(b => grano(x, ...b));
+    x.save(); x.beginPath(); x.roundRect(60, 60, W - 120, H - 120, 26); x.clip();
+    await dibujarFlores(x, combo ?? semillaDe(texto));
+    x.restore();
+    // tapamos el borde inferior de la foto con el pie
+    g = x.createLinearGradient(0, H - 230, 0, H - 120);
+    g.addColorStop(0, 'rgba(239,228,210,0)'); g.addColorStop(1, '#EFE4D2');
+    x.fillStyle = g; x.fillRect(0, H - 230, W, 230);
+
+    // marco fino con esquinas redondeadas y el hueco del aro del logo abajo a la izquierda
+    x.strokeStyle = '#0E283D'; x.lineWidth = 3;
+    x.beginPath(); x.roundRect(44, 44, W - 88, H - 88, 36); x.stroke();
+    x.strokeStyle = 'rgba(14,40,61,.35)'; x.lineWidth = 1.5;
+    x.beginPath(); x.roundRect(60, 60, W - 120, H - 120, 26); x.stroke();
+
+    // logo
+    if (logo) { const w = 250, h = w * logo.height / logo.width; x.drawImage(logo, W / 2 - w / 2, 96, w, h); }
+
+    // frase en serif, ajustada para que quepa en 4 líneas como máximo
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    let tam = 84, lineas;
+    do { x.font = `italic ${tam}px ${SERIF}`; lineas = partir(x, `“${texto}”`, 820); tam -= 4; } while (lineas.length > 4 && tam > 50);
+    tam += 4;
+    const alto = tam * 1.18, centro = 535, inicio = centro - (lineas.length - 1) * alto / 2 + tam * .35;
+    x.fillStyle = '#3A2416';
+    lineas.forEach((l, i) => x.fillText(l, W / 2, inicio + i * alto));
+
+    // pie: "Tu momento de hoy" entre líneas, y el lema
+    x.font = `600 30px ${SANS}`; x.fillStyle = '#9A2318';
+    const pie = 'TU MOMENTO DE HOY', yp = H - 128;
+    x.save(); if ('letterSpacing' in x) x.letterSpacing = '6px';
+    const ancho = x.measureText(pie).width; x.fillText(pie, W / 2, yp); x.restore();
+    x.strokeStyle = '#9A2318'; x.lineWidth = 2;
+    x.beginPath(); x.moveTo(W / 2 - ancho / 2 - 110, yp - 10); x.lineTo(W / 2 - ancho / 2 - 30, yp - 10);
+    x.moveTo(W / 2 + ancho / 2 + 30, yp - 10); x.lineTo(W / 2 + ancho / 2 + 110, yp - 10); x.stroke();
+    x.font = `500 26px ${SANS}`; x.fillStyle = '#5A4B3E';
+    x.fillText('Abuelo Juan · Un café al día, una razón para sonreír', W / 2, H - 84);
+
+    return new Promise(ok => {
+      try { c.toBlob(ok, 'image/png'); }
+      catch { tarjetaFrase(texto, false, combo).then(ok); }   // si la foto bloquea la exportación, se rehace sin ella
+    });
+  }
+  function partir(ctx, texto, ancho) {
+    const palabras = texto.split(' '), out = []; let l = '';
+    palabras.forEach(p => { const t = l ? l + ' ' + p : p; if (ctx.measureText(t).width > ancho && l) { out.push(l); l = p; } else l = t; });
+    if (l) out.push(l); return out;
+  }
+
+  // ======================= HISTORIAL =======================
+  async function vistaHistorial(sub) {
+    const h = await api('cliente/historial');
+    const pest = sub === 'frases' ? 'frases' : 'canjes';
+    const hoy = new Date(ahora()), y = hoy.getFullYear(), mo = hoy.getMonth();
+    const usados = new Set(h.canjes.filter(c => c.estado === 'Confirmado').map(c => new Date(c.fecha).toDateString()));
+    const primero = (new Date(y, mo, 1).getDay() + 6) % 7, diasMes = new Date(y, mo + 1, 0).getDate();
+    let cal = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(d => `<span class="cab">${d}</span>`).join('') + '<span></span>'.repeat(primero);
+    for (let d = 1; d <= diasMes; d++) {
+      const f = new Date(y, mo, d), us = usados.has(f.toDateString());
+      cal += `<span class="${us ? 'usado' : ''} ${d === hoy.getDate() ? 'hoy' : ''}" ${us ? 'title="Café canjeado"' : ''}>${d}</span>`;
+    }
+    let lista = '', mesAnt = '';
+    const items = pest === 'canjes' ? h.canjes : h.frases;
+    items.forEach(it => {
+      const f = new Date(it.fecha), mes = f.toLocaleDateString('es-EC', { month: 'long', year: 'numeric' });
+      if (mes !== mesAnt) { lista += `<li class="mes">${mes}</li>`; mesAnt = mes; }
+      const dia = `<div class="dia"><b>${f.getDate()}</b><span>${f.toLocaleDateString('es-EC', { weekday: 'short' })}</span></div>`;
+      lista += pest === 'canjes'
+        ? `<li>${dia}<div><b>${esc(it.bebida)}</b><br><span class="nota">${hora(it.fecha)}${it.motivo ? ' · ' + esc(it.motivo) : ''}</span></div><span class="estado ${it.estado === 'Confirmado' ? 'ok' : 'no'}">${it.estado}</span></li>`
+        : `<li>${dia}<div style="grid-column:span 2">“${esc(it.texto)}”</div></li>`;
+    });
+    vista().innerHTML = `<h1>Historial</h1>
+      <div class="cifras seccion">
+        <div class="cifra"><b>${h.resumen.diasUsados}</b><span>días con café en ${h.resumen.anio}</span></div>
+        <div class="cifra"><b>${h.canjes.filter(c => c.estado === 'Confirmado').length}</b><span>canjes en total</span></div>
+        <div class="cifra"><b style="font-size:1.1rem">${esc(h.resumen.favorita || '—')}</b><span>tu bebida favorita</span></div>
+      </div>
+      <section class="seccion"><h3 style="text-transform:capitalize">${hoy.toLocaleDateString('es-EC', { month: 'long', year: 'numeric' })}</h3><div class="calendario">${cal}</div></section>
+      <div class="pestanas" role="tablist">
+        <button role="tab" class="${pest === 'canjes' ? 'activo' : ''}" aria-selected="${pest === 'canjes'}" onclick="location.hash='#/historial/canjes'">Canjes</button>
+        <button role="tab" class="${pest === 'frases' ? 'activo' : ''}" aria-selected="${pest === 'frases'}" onclick="location.hash='#/historial/frases'">Frases reveladas</button>
+      </div>
+      <ul class="lista">${lista || `<li><span></span><p class="nota">Todavía no hay ${pest === 'canjes' ? 'canjes' : 'frases'} registrados.</p></li>`}</ul>`;
+  }
+
+  // ======================= MEMBRESÍA =======================
+  function vistaMembresia() {
+    const e = estado, t = new Date(ahora()), anio = t.getFullYear();
+    const puedeSiguiente = t.getMonth() >= 10;
+    const anioPorDefecto = e.membresia && puedeSiguiente ? anio + 1 : anio;
+    const pend = e.pendiente;
+    vista().innerHTML = `<h1>Membresías ${anioPorDefecto}</h1>
+      <p class="nota" style="margin-top:.3rem;max-width:62ch">Todas las membresías van del 1 de enero al 31 de diciembre, sin importar cuándo las compres. Al terminar el año caducan y se renuevan para el siguiente.</p>
+      ${pend ? `<div class="aviso-renovar"><p>Tienes una solicitud <b>${esc(planNombre(pend.plan))} ${pend.anio}</b> pendiente de pago. Acércate a caja con tu cédula y paga ${dinero((e.planes.find(p => p.id === pend.plan) || {}).precio)}; se activa en cuanto la registren.</p></div>` : ''}
+      ${e.membresia ? `<div class="aviso-renovar"><p>Tu membresía actual: <b>${esc(e.membresia.planNombre)} ${e.membresia.anio}</b>, activa hasta el 31 de diciembre.</p></div>` : ''}
+      <form id="f" class="seccion" novalidate>
+        <div class="error-form oculto" role="alert"></div>
+        <div class="planes">${e.planes.map((p, i) => `
+          <label class="plan elegible ${i === e.planes.length - 1 ? 'destacado' : ''}">
+            <input type="radio" name="plan" value="${p.id}" ${pend ? (pend.plan === p.id ? 'checked' : '') : (i === e.planes.length - 1 ? 'checked' : '')}>
+            <span class="etiqueta">Membresía ${esc(p.nombre)}</span>
+            <div class="precio">${dinero(p.precio).replace('.00', '')} <small>al año</small></div>
+            <p class="nota">${esc(p.descripcion)}</p>
+            <ul>${e.catalogo.filter(b => b.planes.includes(p.id)).map(b => `<li>${esc(b.nombre)}</li>`).join('')}</ul>
+            <p class="nota">Una bebida cada 24 horas.</p>
+          </label>`).join('')}</div>
+        <div class="campo" style="max-width:260px;margin-top:18px"><label for="anio">Año de la membresía</label>
+          <select id="anio" name="anio">${[anio, anio + 1].filter(a => a === anio ? !e.membresia : puedeSiguiente).map(a => `<option value="${a}" ${a === anioPorDefecto ? 'selected' : ''}>${a} · del 1 ene al 31 dic</option>`).join('')}</select></div>
+        <div class="opciones-pago">
+          <div class="opcion"><div><b>Pago en caja, en persona</b><br><span class="nota">Reserva aquí tu membresía y acércate a Abuelo Juan con tu cédula. La pagas en caja y el personal la activa en ese momento.</span></div></div>
+        </div>
+        <button class="btn" type="submit">${pend ? 'Actualizar mi reserva' : 'Reservar membresía'}</button>
+      </form>`;
+    const marcar = () => $$('.plan').forEach(l => l.classList.toggle('elegido', $('input', l).checked));
+    $$('.plan input').forEach(i => i.onchange = marcar); marcar();
+    if (!$('#anio').options.length) { $('#f button[type=submit]').disabled = true; $('#anio').outerHTML = '<p class="nota">La membresía del próximo año se habilita desde noviembre.</p>'; }
+    enviarFormulario($('#f'), async d => {
+      if (!d.plan) throw new Error('Elige un plan.');
+      const r = await api('cliente/membresia/solicitar', d);
+      aviso('Membresía reservada. Págala en caja con tu cédula para activarla.');
+      location.hash = '#/inicio';
+    });
+  }
+
+  // ======================= PERFIL =======================
+  async function vistaPerfil() {
+    const c = estado.cliente, m = estado.membresia;
+    const h = await api('cliente/historial');
+    vista().innerHTML = `<div class="perfil-cab">
+        <label class="avatar" style="cursor:pointer" title="Cambiar foto">${c.foto ? `<img src="${c.foto}" alt="Tu foto">` : esc(iniciales(c.nombres, c.apellidos))}<input type="file" accept="image/*" id="foto" class="sr"></label>
+        <div><h1 style="font-size:1.5rem">${esc(c.nombres)} ${esc(c.apellidos)}</h1><p class="nota">Socio desde ${fecha(c.creado, { month: 'long', year: 'numeric' })}</p>
+        <button class="enlace" onclick="document.getElementById('foto').click()">${c.foto ? 'Cambiar foto' : 'Agregar foto'}</button> <span class="nota">· el barista la ve al validar tu canje</span></div>
+      </div>
+      <div class="dos-col seccion">
+        <section class="ficha"><h3 style="margin-bottom:12px">Membresía</h3>
+          ${m ? `<dl><dt>Plan</dt><dd>${esc(m.planNombre)}</dd><dt>Año</dt><dd>${m.anio}</dd><dt>Vigencia</dt><dd>1 ene – 31 dic ${m.anio}</dd><dt>Estado</dt><dd><span class="estado ok">Activa</span></dd></dl>`
+              : `<p class="nota">${estado.pendiente ? `Solicitud ${esc(planNombre(estado.pendiente.plan))} ${estado.pendiente.anio} pendiente de pago.` : 'No tienes una membresía activa.'}</p>`}
+          <a class="btn azul chico" style="margin-top:14px" href="#/membresia">${m ? 'Renovar o ver planes' : 'Ver membresías'}</a>
+          ${h.pagos.length ? `<h3 style="margin:18px 0 6px">Pagos</h3><ul class="lista">${h.pagos.map(p => `<li><span class="nota">${fecha(p.fecha, { day: '2-digit', month: 'short', year: 'numeric' })}</span><span>${esc(p.metodo)}</span><b>${dinero(p.monto)}</b></li>`).join('')}</ul>` : ''}
+        </section>
+        <section class="ficha"><h3 style="margin-bottom:12px">Datos personales</h3>
+          <dl><dt>Identificación</dt><dd>${esc(c.identificacion)}</dd><dt>Correo</dt><dd>${esc(c.email)}</dd><dt>Nacimiento</dt><dd>${fecha(c.nacimiento + 'T12:00')}</dd></dl>
+          <form id="ftel" style="margin-top:14px" novalidate><div class="error-form oculto"></div>
+            <div class="campo"><label for="tel">Teléfono</label><input id="tel" name="telefono" value="${esc(c.telefono)}" type="tel"></div>
+            <button class="btn claro chico" type="submit">Guardar teléfono</button></form>
+        </section>
+      </div>
+      <section class="ficha seccion" style="max-width:520px"><h3 style="margin-bottom:12px">Cambiar contraseña</h3>
+        <form id="fpass" novalidate><div class="error-form oculto"></div>
+          <div class="campo"><label for="pa">Contraseña actual</label><input id="pa" name="actual" type="password" autocomplete="current-password"></div>
+          <div class="campo"><label for="pn">Nueva contraseña</label><input id="pn" name="nueva" type="password" autocomplete="new-password"><small>Mínimo 8 caracteres, con letras y números.</small></div>
+          <button class="btn azul chico" type="submit">Actualizar</button></form>
+      </section>
+      <p class="seccion"><button class="btn linea" id="salir">Cerrar sesión</button></p>
+      <p class="nota" style="margin:20px 0">Por seguridad, tu cuenta solo puede estar abierta en un teléfono a la vez. Si entras desde otro, aquí se cierra.</p>`;
+    $('#foto').onchange = async ev => {
+      const f = ev.target.files[0]; if (!f) return;
+      try { await api('cliente/perfil', { foto: await App.fotoCuadrada(f) }); aviso('Foto actualizada.'); App.navegar(); } catch (e) { aviso(e.message, true); }
+    };
+    enviarFormulario($('#ftel'), async d => { await api('cliente/perfil', d); aviso('Teléfono guardado.'); });
+    enviarFormulario($('#fpass'), async d => { await api('cliente/perfil', d); aviso('Contraseña actualizada.'); $('#fpass').reset(); });
+    $('#salir').onclick = async () => { await api('auth/salir', {}, 'cliente'); App.sesiones.poner('cliente', null); location.hash = '#/entrar'; };
+  }
+
+  return { mostrar, tarjetaFrase };
+})();
