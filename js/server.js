@@ -10,7 +10,7 @@
    - Contraseñas: PBKDF2-SHA256 (Web Crypto). QR firmados con HMAC-SHA256.
    ===================================================================== */
 const Servidor = (() => {
-  const CLAVE = 'abuelojuan_db_v1';
+  const CLAVE = 'abuelojuan_db_v2';   // v2: sin cuentas de demostración (los datos viejos no se reutilizan)
   const DIA = 24 * 3600 * 1000;
   const VIDA_QR = 45 * 1000;          // un QR vale 45 s; la app lo renueva cada 30 s
   const VIDA_VERIFICACION = 3 * 60 * 1000;
@@ -53,6 +53,7 @@ const Servidor = (() => {
   // ---------- persistencia y transacciones ----------
   // si el navegador bloquea el almacenamiento, los datos viven en memoria mientras la página esté abierta
   let enMemoria = null;
+  try { localStorage.removeItem('abuelojuan_db_v1'); } catch {}   // borra la base vieja que traía cuentas de demostración
   const cargar = () => { try { const v = localStorage.getItem(CLAVE); return v ? JSON.parse(v) : enMemoria; } catch { return enMemoria; } };
   const guardar = db => { enMemoria = db; try { localStorage.setItem(CLAVE, JSON.stringify(db)); } catch {} };
   async function transaccion(fn) {
@@ -278,6 +279,22 @@ const Servidor = (() => {
       return { token: await crearSesion(db, 'personal', p.id), rol: p.rol };
     },
     async 'sim/correos'(db) { return { correos: db.correos.slice(0, 10) }; },
+    async 'personal/estado-inicial'(db) {
+      return { hayAdmin: db.personal.some(p => p.rol === 'admin' && p.activo) };
+    },
+    async 'personal/configurar'(db, d) {
+      // solo funciona mientras no exista ningún administrador
+      if (db.personal.some(p => p.rol === 'admin')) falla('prohibido', 'El panel ya está configurado. Entra con tu usuario.');
+      const usuario = limpio(d.usuario).toLowerCase();
+      if (limpio(d.nombre).length < 2) falla('datos', 'Escribe tu nombre.');
+      if (!/^[a-z0-9._-]{3,20}$/.test(usuario)) falla('datos', 'El usuario debe tener de 3 a 20 letras o números, sin espacios.');
+      validarPassword(d.password);
+      const h = await hashPassword(d.password);
+      const p = { id: id(), nombre: limpio(d.nombre), usuario, rol: 'admin', activo: true, sal: h.sal, hash: h.hash };
+      db.personal.push(p);
+      auditar(db, 'personal:' + usuario, 'panel_configurado', 'Primer administrador creado');
+      return { token: await crearSesion(db, 'personal', p.id), rol: 'admin' };
+    },
 
     // ===== Cliente =====
     async 'cliente/estado'(db, d, token) {
@@ -660,12 +677,6 @@ const Servidor = (() => {
       await sesion(db, token, ['admin']);
       return { registros: db.auditoria.slice(0, 300) };
     },
-    async 'admin/reloj'(db, d, token) {   // HERRAMIENTA DE PRUEBA: adelanta el reloj del servidor simulado
-      const { actor } = await sesion(db, token, ['admin']);
-      db.desfase = d.reiniciar ? 0 : (db.desfase || 0) + (+d.horas || 0) * 3600 * 1000;
-      auditar(db, actor, 'reloj_de_prueba', d.reiniciar ? 'reiniciado' : `+${d.horas} h`);
-      return { ahora: ahora(db), desfase: db.desfase };
-    }
   };
 
   async function llamar(ruta, datos = {}, token = null) {
@@ -717,44 +728,8 @@ const Servidor = (() => {
         'Quien madruga con ganas ya ganó la mitad del día.'
       ].map((texto, i) => ({ id: i + 1, texto, activa: true }))
     };
-    for (const p of [{ nombre: 'Administración', usuario: 'admin', rol: 'admin' }, { nombre: 'Caja 1', usuario: 'caja1', rol: 'trabajador' }]) {
-      const h = await hashPassword('AbueloJuan2026');
-      db.personal.push({ id: id(), ...p, activo: true, sal: h.sal, hash: h.hash });
-    }
-    const demo = [
-      { nombres: 'Lucía', apellidos: 'Andrade Mora', identificacion: '1710034065', email: 'lucia@demo.ec', telefono: '0991234567', nacimiento: '1994-05-12', plan: 'premium', canjes: 41 },
-      { nombres: 'Carlos', apellidos: 'Pérez Villacís', identificacion: '0912345675', email: 'carlos@demo.ec', telefono: '0987654321', nacimiento: '1988-09-30', plan: 'basico', canjes: 23 },
-      { nombres: 'Daniela', apellidos: 'Ruiz Cevallos', identificacion: '1803456789', email: 'daniela@demo.ec', telefono: '0961112233', nacimiento: '2000-02-03', plan: null, canjes: 0 }
-    ];
-    const h = await hashPassword('Cafe2026');
-    const caja = db.personal[1];
-    for (const u of demo) {
-      const c = { id: id(), nombres: u.nombres, apellidos: u.apellidos, identificacion: u.identificacion, email: u.email, telefono: u.telefono, nacimiento: u.nacimiento,
-        sal: h.sal, hash: h.hash, foto: null, estado: 'activo', creado: t - 200 * DIA, fallidos: 0, bloqueadoHasta: 0 };
-      db.clientes.push(c);
-      if (!u.plan) continue;
-      const plan = db.planes.find(p => p.id === u.plan);
-      const m = { id: id(), clienteId: c.id, plan: u.plan, anio, estado: 'activa', creada: new Date(anio, 0, 8).getTime(), activada: new Date(anio, 0, 8).getTime() };
-      db.membresias.push(m);
-      db.pagos.push({ id: id(), membresiaId: m.id, clienteId: c.id, monto: plan.precio, metodo: 'Efectivo', referencia: '', fecha: m.activada, registradoPor: 'Administración' });
-      const permitidas = db.planBebidas.filter(pb => pb.plan === u.plan).map(pb => pb.bebida);
-      // historial: canjes en días al azar de los últimos 90 días, nunca dentro de las últimas 26 h
-      const dias = new Set();
-      while (dias.size < u.canjes) dias.add(2 + Math.floor(Math.random() * 88));
-      [...dias].forEach(dd => {
-        const f = new Date(t - dd * DIA); f.setHours(7 + Math.floor(Math.random() * 11), Math.floor(Math.random() * 60));
-        const bebida = permitidas[Math.random() < 0.55 ? 0 : Math.floor(Math.random() * permitidas.length)];
-        const sid = id();
-        db.solicitudes.push({ id: sid, clienteId: c.id, membresiaId: m.id, bebidaId: bebida, estado: 'canjeada', creada: f.getTime() - 60000, cerrada: f.getTime() });
-        db.canjes.push({ id: id(), clienteId: c.id, membresiaId: m.id, bebidaId: bebida, solicitudId: sid, personalId: caja.id, personal: caja.nombre, fecha: f.getTime() });
-      });
-      for (let k = 0; k < 6; k++) {
-        const f = db.frases[(k * 5 + demo.indexOf(u)) % db.frases.length];
-        db.frasesReveladas.push({ id: id(), clienteId: c.id, fraseId: f.id, texto: f.texto, fecha: t - (3 + k * 4) * DIA });
-      }
-    }
-    db.rechazos.push({ id: id(), fecha: t - 3 * DIA, personalId: caja.id, personal: caja.nombre, clienteId: db.clientes[1].id, motivo: 'Código vencido. Puede ser una captura de pantalla: pide al cliente abrir el QR en vivo desde la app.', detalle: 'AJ1.demo' });
-    db.auditoria.push({ id: id(), fecha: t, actor: 'sistema', accion: 'datos_de_demostracion', detalle: 'Base inicial creada' });
+    // Sin cuentas ni contraseñas de fábrica: el primer administrador se crea desde el panel.
+    db.auditoria.push({ id: id(), fecha: t, actor: 'sistema', accion: 'base_inicial', detalle: 'Planes, bebidas y frases cargados' });
     return db;
   }
 
