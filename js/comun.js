@@ -33,7 +33,9 @@ const App = (() => {
       if (e.codigo === 'sin_sesion' || e.codigo === 'suspendido') {
         sesiones.poner(tipo, null);
         aviso(e.message, true);
-        location.hash = tipo === 'cliente' ? '#/entrar' : '#/personal';
+        const destino = tipo === 'cliente' ? '#/entrar' : '#/personal';
+        if (location.hash === destino) setTimeout(navegar, 0);   // misma ruta: no hay hashchange, se vuelve a dibujar
+        else location.hash = destino;
       }
       throw e;
     }
