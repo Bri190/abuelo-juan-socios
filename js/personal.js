@@ -14,8 +14,7 @@ const Personal = (() => {
     ['canjes', 'Canjes y rechazos', ['admin']],
     ['frases', 'Frases', ['admin']],
     ['equipo', 'Personal', ['admin']],
-    ['registro', 'Registro de operaciones', ['admin']],
-    ['pruebas', 'Pruebas', ['admin']]
+    ['registro', 'Registro de operaciones', ['admin']]
   ];
 
   async function mostrar(sub) {
@@ -32,35 +31,44 @@ const Personal = (() => {
       <main class="panel-main" id="pv"></main>
     </div>`;
     $('#salir').onclick = salir;
-    const vistas = { resumen, validar, hoy, clientes, membresias, catalogo, canjes, frases, equipo, registro, pruebas };
+    const vistas = { resumen, validar, hoy, clientes, membresias, catalogo, canjes, frases, equipo, registro };
     try { await vistas[actual[0]](); } catch (e) { if (e.codigo !== 'sin_sesion') aviso(e.message, true); }
   }
   const pv = () => $('#pv');
   const cabecera = (titulo, nota = '', extra = '') => `<header><div><h1>${titulo}</h1>${nota ? `<p class="nota">${nota}</p>` : ''}</div>${extra}<button class="btn linea chico salir-movil" onclick="Personal.salir()">Salir</button></header>`;
   async function salir() { await api('auth/salir', {}, 'personal'); App.sesiones.poner('personal', null); location.hash = '#/personal'; App.navegar(); }
 
-  function vistaLogin() {
-    raiz().innerHTML = `<div class="acceso">
+  async function vistaLogin() {
+    // si todavía no existe ningún administrador, se pide crearlo (no hay contraseñas de fábrica)
+    let hayAdmin = true;
+    try { hayAdmin = (await api('personal/estado-inicial', {}, 'personal')).hayAdmin; } catch {}
+    const marco = html => raiz().innerHTML = `<div class="acceso">
       <aside class="acceso-foto" style="background-image:url('assets/fotos/pasado.jpg')">
         <blockquote>Panel del personal</blockquote><p>Validación de canjes en caja y administración del programa de socios.</p></aside>
-      <section class="acceso-form"><img class="acceso-logo" src="${LOGO}" alt="Abuelo Juan">
-        <h1>Acceso del personal</h1><p class="nota">Solo para trabajadores y administradores de Abuelo Juan.</p>
+      <section class="acceso-form"><img class="acceso-logo" src="${LOGO}" alt="Abuelo Juan">${html}
+        <div class="acceso-pie"><a href="#/entrar">Soy cliente</a></div></section></div>`;
+    const entrar = r => { App.sesiones.poner('personal', r.token); location.hash = '#/personal/' + (r.rol === 'admin' ? 'resumen' : 'validar'); App.navegar(); };
+    if (!hayAdmin) {
+      marco(`<h1>Configura el panel</h1>
+        <p class="nota">Es la primera vez que se abre el panel en este dispositivo. Crea la cuenta de administración con una contraseña que solo tú conozcas.</p>
         <form id="f" novalidate><div class="error-form oculto" role="alert"></div>
-          <div class="campo"><label for="u">Usuario</label><input id="u" name="usuario" autocomplete="username"></div>
-          <div class="campo"><label for="p">Contraseña</label><input id="p" name="password" type="password" autocomplete="current-password"></div>
-          <button class="btn azul ancho" type="submit">Entrar al panel</button></form>
-        <div class="acceso-pie"><a href="#/entrar">Soy cliente</a></div>
-        <details class="demo"><summary>Usuarios de demostración <span class="simulado">Prototipo</span></summary>
-          <p class="nota" style="margin-top:.5rem">Contraseña: <b>AbueloJuan2026</b></p>
-          <div class="botones"><button class="btn chico claro" data-demo="admin">admin · Administrador</button><button class="btn chico claro" data-demo="caja1">caja1 · Trabajador</button></div>
-        </details>
-      </section></div>`;
-    $$('[data-demo]').forEach(b => b.onclick = () => { $('#u').value = b.dataset.demo; $('#p').value = 'AbueloJuan2026'; $('#f').requestSubmit(); });
-    enviarFormulario($('#f'), async d => {
-      const r = await api('personal/login', d, 'personal');
-      App.sesiones.poner('personal', r.token);
-      location.hash = '#/personal/' + (r.rol === 'admin' ? 'resumen' : 'validar');
-    });
+          <div class="campo"><label for="n">Tu nombre</label><input id="n" name="nombre" autocomplete="name"></div>
+          <div class="campo"><label for="u">Usuario</label><input id="u" name="usuario" autocomplete="username" autocapitalize="none"><small>De 3 a 20 letras o números, sin espacios.</small></div>
+          <div class="campo"><label for="p">Contraseña</label><input id="p" name="password" type="password" autocomplete="new-password"><small>Mínimo 8 caracteres, con letras y números.</small></div>
+          <div class="campo"><label for="p2">Repite la contraseña</label><input id="p2" name="password2" type="password" autocomplete="new-password"></div>
+          <button class="btn azul ancho" type="submit">Crear cuenta de administración</button></form>`);
+      enviarFormulario($('#f'), async d => {
+        if (d.password !== d.password2) throw new Error('Las contraseñas no coinciden.');
+        entrar(await api('personal/configurar', d, 'personal'));
+      });
+      return;
+    }
+    marco(`<h1>Acceso del personal</h1><p class="nota">Solo para trabajadores y administradores de Abuelo Juan.</p>
+      <form id="f" novalidate><div class="error-form oculto" role="alert"></div>
+        <div class="campo"><label for="u">Usuario</label><input id="u" name="usuario" autocomplete="username" autocapitalize="none"></div>
+        <div class="campo"><label for="p">Contraseña</label><input id="p" name="password" type="password" autocomplete="current-password"></div>
+        <button class="btn azul ancho" type="submit">Entrar al panel</button></form>`);
+    enviarFormulario($('#f'), async d => entrar(await api('personal/login', d, 'personal')));
   }
 
   // ======================= VALIDAR CANJE =======================
@@ -376,28 +384,6 @@ const Personal = (() => {
     pv().innerHTML = `${cabecera('Registro de operaciones', 'Cada acción queda registrada con fecha, autor y detalle.')}
       <div class="caja tabla-env"><table><thead><tr><th>Fecha</th><th>Autor</th><th>Acción</th><th>Detalle</th></tr></thead><tbody>
       ${registros.map(r => `<tr><td style="white-space:nowrap">${fechaHora(r.fecha)}</td><td>${esc(r.actor.replace(/cliente:(.{8}).*/, 'cliente $1…'))}</td><td>${esc(r.accion.replace(/_/g, ' '))}</td><td>${esc(r.detalle)}</td></tr>`).join('')}</tbody></table></div>`;
-  }
-
-  function pruebas() {
-    pv().innerHTML = `${cabecera('Herramientas de prueba', 'Solo existen en el prototipo, para demostrar los bloqueos de 24 horas sin esperar.')}
-      <div class="caja" style="max-width:640px;display:grid;gap:14px">
-        <p><span class="simulado">Simulado</span> Hora del servidor: <b data-reloj></b> · ${fecha(App.ahora())}</p>
-        <div class="acciones"><button class="btn azul" data-h="1">Adelantar 1 hora</button><button class="btn azul" data-h="12">Adelantar 12 horas</button><button class="btn azul" data-h="24">Adelantar 24 horas</button><button class="btn claro" id="rr">Volver a la hora real</button></div>
-        <p class="nota">Al adelantar el reloj, los temporizadores de café y frase avanzan para todos. Si cruzas al 1 de enero, verás cómo caducan las membresías.</p>
-        <hr style="border:0;border-top:1px solid var(--linea);width:100%">
-        <div><button class="btn linea" id="reset">Borrar todo y volver a los datos de demostración</button></div>
-      </div>`;
-    $$('[data-h]').forEach(b => b.onclick = async () => { await api('admin/reloj', { horas: +b.dataset.h }); aviso(`Reloj adelantado ${b.dataset.h} h.`); pruebas(); });
-    $('#rr').onclick = async () => { await api('admin/reloj', { reiniciar: true }); aviso('Reloj en hora real.'); pruebas(); };
-    $('#reset').onclick = async ev => {
-      const b = ev.currentTarget;
-      if (!b.dataset.seguro) {   // confirmación en la misma pantalla (los diálogos del navegador no siempre se muestran)
-        b.dataset.seguro = '1'; b.textContent = 'Toca otra vez para borrar todo: cuentas, canjes y cambios'; b.classList.add('peligro');
-        setTimeout(() => { if (b.isConnected) { delete b.dataset.seguro; b.textContent = 'Borrar todo y volver a los datos de demostración'; b.classList.remove('peligro'); } }, 5000);
-        return;
-      }
-      await Servidor.reiniciar(); App.sesiones.poner('personal', null); App.sesiones.poner('cliente', null); location.hash = '#/personal'; App.navegar();
-    };
   }
 
   return { mostrar, salir };
