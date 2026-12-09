@@ -30,7 +30,7 @@ const Cliente = (() => {
     marco(seccion in vistas ? seccion : 'inicio');
     await vista(sub);
     // si otra pestaña (p. ej. la caja) cambia algo, refrescamos
-    const alCambiar = ev => { if (ev.key === 'abuelojuan_db_v1' && !document.hidden) refrescarSuave(); };
+    const alCambiar = ev => { if (ev.key === 'abuelojuan_db_v2' && !document.hidden) refrescarSuave(); };
     window.addEventListener('storage', alCambiar);
     alSalir(() => window.removeEventListener('storage', alCambiar));
   }
@@ -92,16 +92,7 @@ const Cliente = (() => {
         <a href="#/recuperar">Olvidé mi contraseña</a>
         <span>¿Primera vez? <a href="#/registro"><b>Crea tu cuenta</b></a></span>
         <a href="#/personal" class="nota">Acceso del personal</a>
-      </div>
-      <details class="demo"><summary>Cuentas de demostración <span class="simulado">Prototipo</span></summary>
-        <p class="nota" style="margin-top:.5rem">Contraseña de clientes: <b>Cafe2026</b></p>
-        <div class="botones">
-          <button class="btn chico claro" data-demo="lucia@demo.ec">Lucía · Premium</button>
-          <button class="btn chico claro" data-demo="carlos@demo.ec">Carlos · Básica</button>
-          <button class="btn chico claro" data-demo="daniela@demo.ec">Daniela · sin membresía</button>
-        </div>
-      </details>`);
-    $$('[data-demo]').forEach(b => b.onclick = () => { $('#u').value = b.dataset.demo; $('#p').value = 'Cafe2026'; $('#f').requestSubmit(); });
+      </div>`);
     enviarFormulario($('#f'), async d => {
       const r = await api('auth/login', d, 'cliente');
       App.sesiones.poner('cliente', r.token);
