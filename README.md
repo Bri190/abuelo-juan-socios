@@ -31,6 +31,7 @@ Son dos aplicaciones que comparten la misma base de datos en internet, así que 
 index.html            app de clientes
 personal.html         app del personal
 css/cliente.css       diseño café de la app de clientes
+css/personal.css      diseño café del panel del personal
 assets/tazas          tazas dibujadas para la app
 js/config.js          dirección del servidor
 js/api.js             conexión con el servidor

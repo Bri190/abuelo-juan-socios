@@ -12,18 +12,54 @@ const Personal = (() => {
   const dia = t => t ? fecha(t, { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
   const callados = ['sin_sesion', 'viejo'];
 
+  const trazo = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  // [ruta, título, roles, nombre corto, icono]
   const SECCIONES = [
-    ['resumen', 'Resumen', ['admin']],
-    ['validar', 'Validar canje', ['admin', 'trabajador']],
-    ['hoy', 'Canjes de hoy', ['trabajador']],
-    ['clientes', 'Clientes', ['admin']],
-    ['membresias', 'Membresías y pagos', ['admin']],
-    ['catalogo', 'Planes y bebidas', ['admin']],
-    ['canjes', 'Canjes y rechazos', ['admin']],
-    ['frases', 'Frases', ['admin']],
-    ['equipo', 'Personal', ['admin']],
-    ['registro', 'Registro de operaciones', ['admin']]
+    ['resumen', 'Resumen', ['admin'], 'Inicio', '<path d="M4 20V11M10 20V4M16 20v-7M21 20H3"/>'],
+    ['validar', 'Validar canje', ['admin', 'trabajador'], 'Validar', '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.500A1.5 1.5 0 0 1 20 5.500V8M20 16v2.500a1.5 1.5 0 0 1-1.500 1.500H16M8 20H5.500A1.5 1.5 0 0 1 4 18.500V16M7.500 12h9"/>'],
+    ['hoy', 'Canjes de hoy', ['trabajador'], 'Hoy', '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.500a2.500 2.500 0 0 1 0 5H16M8.500 3.500v2.500M12 3.500v2.500"/>'],
+    ['clientes', 'Clientes', ['admin'], 'Clientes', '<circle cx="9" cy="8.500" r="3.200"/><path d="M3 19.500c.6-3.400 2.900-5 6-5s5.400 1.600 6 5M15.500 5.600a3 3 0 0 1 0 5.800M17.500 14.800c2 .6 3.200 2.200 3.500 4.700"/>'],
+    ['membresias', 'Membresías y pagos', ['admin'], 'Pagos', '<rect x="3" y="5.500" width="18" height="13" rx="2.500"/><path d="M3 10h18M7 14.500h3"/>'],
+    ['catalogo', 'Planes y bebidas', ['admin'], 'Bebidas', '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.500a2.500 2.500 0 0 1 0 5H16M8.500 3.500v2.500M12 3.500v2.500"/>'],
+    ['canjes', 'Canjes y rechazos', ['admin'], 'Canjes', '<path d="M4 6.500l1.500 1.500L8 5.500M4 12.500l1.500 1.500L8 11.500M4 18.500l1.500 1.500L8 17.500M12 7h8M12 13h8M12 19h8"/>'],
+    ['frases', 'Frases', ['admin'], 'Frases', '<path d="M20 11.500a7.500 7.500 0 0 1-11 6.600L4 19.500l1.400-4.500A7.500 7.500 0 1 1 20 11.500z"/>'],
+    ['equipo', 'Personal', ['admin'], 'Personal', '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="10" r="2.500"/><path d="M7.500 17c.7-2.200 2.300-3.200 4.500-3.200s3.800 1 4.500 3.200"/>'],
+    ['registro', 'Registro de operaciones', ['admin'], 'Registro', '<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>']
   ];
+  const ICONO_MAS = '<circle cx="5" cy="12" r="1.300"/><circle cx="12" cy="12" r="1.300"/><circle cx="19" cy="12" r="1.300"/>';
+  const ICONO_SALIR = '<path d="M14 4H6.500A1.5 1.5 0 0 0 5 5.500v13A1.5 1.5 0 0 0 6.500 20H14M10 12h10M17 8.500l3.500 3.500-3.500 3.500"/>';
+  let envivo = false;                    // true cuando la pantalla se actualiza sola: no repite las animaciones de entrada
+
+  // el marco se dibuja una vez; al cambiar de sección solo cambia el contenido
+  function marco(permitidas) {
+    const movil = yo.rol === 'admin' ? ['resumen', 'clientes', 'validar', 'membresias'] : ['validar', 'hoy'];
+    const enlace = (s, texto) => `<a href="#/personal/${s[0]}" data-s="${s[0]}">${trazo(s[4])}<span>${texto}</span></a>`;
+    raiz().innerHTML = `<div class="panel" data-quien="${esc(yo.id)}">
+      <aside class="lateral">
+        <div class="placa"><img src="${LOGO}" alt="Abuelo Juan"></div>
+        <nav aria-label="Panel">${permitidas.map(s => enlace(s, s[1])).join('')}</nav>
+        <div class="quien"><div class="avatar">${esc(iniciales(...yo.nombre.split(' ')))}</div><div><b>${esc(yo.nombre)}</b><small>${yo.rol === 'admin' ? 'Administración' : 'Caja'}</small></div><button class="redondo" data-salir aria-label="Salir">${trazo(ICONO_SALIR)}</button></div>
+      </aside>
+      <div class="zona">
+        <div class="superior"><img src="${LOGO}" alt="Abuelo Juan"><span class="vivo" id="vivo" role="status">En vivo</span><button class="redondo solo-movil" data-salir aria-label="Salir">${trazo(ICONO_SALIR)}</button></div>
+        <main class="panel-main" id="pv"></main>
+      </div>
+      <nav class="abajo" aria-label="Panel" style="--n:${movil.length + (yo.rol === 'admin' ? 1 : 0)}">${movil.map(id => { const s = SECCIONES.find(x => x[0] === id); return enlace(s, s[3]); }).join('')}${yo.rol === 'admin' ? `<button type="button" id="mas">${trazo(ICONO_MAS)}<span>Más</span></button>` : ''}</nav>
+    </div>`;
+    $$('[data-salir]').forEach(b => b.onclick = salir);
+    if ($('#mas')) $('#mas').onclick = () => {
+      const d = document.createElement('dialog'); d.className = 'hoja';
+      d.innerHTML = `<div><h2>Más opciones</h2><div class="hoja-lista">${permitidas.filter(s => !movil.includes(s[0])).map(s => enlace(s, s[1])).join('')}</div><button class="btn claro ancho">Cerrar</button></div>`;
+      document.body.append(d); d.showModal(); d.addEventListener('close', () => d.remove());
+      d.onclick = ev => { if (ev.target === d || ev.target.closest('a,button')) d.close(); };
+    };
+    // en el celular cada fila de una tabla se muestra como tarjeta: necesita saber el nombre de su columna
+    const rotular = () => $$('#pv .tabla-env table').forEach(t => {
+      const h = [...t.tHead.rows[0].cells].map(c => c.textContent);
+      [...t.tBodies[0].rows].forEach(r => [...r.cells].forEach((c, i) => { if (c.colSpan === 1 && c.dataset.t === undefined) c.dataset.t = h[i] || ''; }));
+    });
+    new MutationObserver(rotular).observe(pv(), { childList: true, subtree: true });
+  }
 
   async function mostrar(sub) {
     const turno = ++vez, token = App.sesiones.personal();
@@ -36,28 +72,36 @@ const Personal = (() => {
     }
     const permitidas = SECCIONES.filter(s => s[2].includes(yo.rol));
     const actual = permitidas.find(s => s[0] === sub) || permitidas[0];
-    raiz().innerHTML = `<div class="panel">
-      <aside class="panel-lateral">
-        <div class="marca-nav"><img src="${LOGO}" alt="Abuelo Juan"></div>
-        <nav aria-label="Panel">${permitidas.map(s => `<a href="#/personal/${s[0]}" class="${s === actual ? 'activo' : ''}">${s[1]}</a>`).join('')}</nav>
-        <div class="quien"><b style="color:#fff">${esc(yo.nombre)}</b><br>${yo.rol === 'admin' ? 'Administrador' : 'Trabajador'} · <button class="enlace" style="color:#F0C48A" id="salir">Salir</button></div>
-      </aside>
-      <main class="panel-main" id="pv"></main>
-    </div>`;
-    $('#salir').onclick = salir;
+    if (!$('.panel') || $('.panel').dataset.quien !== yo.id) marco(permitidas);
+    const enBarra = !!$(`.abajo [data-s="${actual[0]}"]`);
+    $$('[data-s]').forEach(a => { const si = a.dataset.s === actual[0]; a.classList.toggle('activo', si); if (si) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    if ($('#mas')) $('#mas').classList.toggle('activo', !enBarra);
     const vistas = { resumen, validar, hoy, clientes, membresias, catalogo, canjes, frases, equipo, registro };
     vistaActual = actual[0] === 'validar' ? null : vistas[actual[0]];   // la validación en curso nunca se redibuja sola
-    pv().innerHTML = '<div class="espera"><div class="girador"></div></div>';
+    envivo = false;
+    pv().innerHTML = '<div class="esqueleto" aria-label="Cargando"><i></i><i></i><i></i></div>';
+    pv().classList.remove('entrar'); void pv().offsetWidth; pv().classList.add('entrar');
     try { await vistas[actual[0]](); }
     catch (e) { if (!callados.includes(e.codigo)) { pv().innerHTML = `<div class="caja"><p>${esc(e.message)}</p><button class="btn azul chico" style="margin-top:12px" onclick="App.navegar()">Reintentar</button></div>`; } }
   }
-  // lo que pasa en otra caja o en el teléfono de un cliente aparece aquí en segundos
+
+  // Cada 4 segundos: avisa lo que pasó en otra caja o en el teléfono de un cliente y actualiza la pantalla
+  const EVENTOS = {
+    registro: e => `${e.cliente} acaba de crear su cuenta`,
+    membresia_reservada: e => `${e.cliente} eligió ${e.detalle}: falta su pago`,
+    canje_confirmado: e => `${e.cliente} canjeó ${e.detalle}`
+  };
   App.vigilar(4000, async () => {
-    if (!yo || !vistaActual || App.enUso()) return;
-    const r = await App.api('personal/pulso');
-    if (r.pulso === pulso || App.enUso()) return;
+    if (!yo) return;
+    const v = $('#vivo');
+    let r;
+    try { r = await App.api('personal/pulso', { desde: String(pulso || 0) }); if (v) { v.textContent = 'En vivo'; v.classList.remove('sin'); } }
+    catch (e) { if (v && e.codigo === 'red') { v.textContent = 'Sin conexión'; v.classList.add('sin'); } return; }
+    if (r.pulso === pulso) return;
+    if (vistaActual && App.enUso()) return;      // se actualizará al terminar de escribir
     pulso = r.pulso;
-    await vistaActual();
+    (r.eventos || []).forEach(e => EVENTOS[e.tipo] && aviso(EVENTOS[e.tipo](e)));
+    if (vistaActual) { envivo = true; await vistaActual(); }
   });
   const pv = () => $('#pv');
   const cabecera = (titulo, nota = '', extra = '') => `<header><div><h1>${titulo}</h1>${nota ? `<p class="nota">${nota}</p>` : ''}</div>${extra}<button class="btn linea chico salir-movil" onclick="Personal.salir()">Salir</button></header>`;
@@ -70,7 +114,7 @@ const Personal = (() => {
     try { hayAdmin = (await api('personal/estado-inicial')).hayAdmin; }
     catch (e) { if (e.codigo === 'red') App.sinConexion(e.message); return; }
     const marco = html => raiz().innerHTML = `<div class="acceso">
-      <aside class="acceso-foto" style="background-image:url('assets/fotos/pasado.jpg')">
+      <aside class="acceso-foto" style="background-image:url('assets/fotos/acceso.jpg')">
         <blockquote>Panel del personal</blockquote><p>Validación de canjes en caja y administración del programa de socios.</p></aside>
       <section class="acceso-form"><img class="acceso-logo" src="${LOGO}" alt="Abuelo Juan">${html}</section></div>`;
     const entrar = r => { App.sesiones.poner('personal', r.token); App.ir('#/personal/' + (r.rol === 'admin' ? 'resumen' : 'validar')); };
@@ -127,20 +171,20 @@ const Personal = (() => {
     })().catch(e => { lector = null; throw e; });
   }
 
+  const ESCANEAR = `${trazo('<path d="M4 8V5.500A1.5 1.5 0 0 1 5.500 4H8M16 4h2.500A1.5 1.5 0 0 1 20 5.500V8M20 16v2.500a1.5 1.5 0 0 1-1.500 1.500H16M8 20H5.500A1.5 1.5 0 0 1 4 18.500V16M7.500 12h9"/>')}<span>Escanear con cámara</span>`;
   function validar() {
-    pv().innerHTML = `${cabecera('Validar canje', 'Escanea el QR del cliente o escribe el código de 6 caracteres que aparece debajo.')}
+    pv().innerHTML = `<header><div><h1>Validar canje</h1><p class="nota">Escanea el QR del cliente o escribe su código.</p></div></header>
       <div class="validador">
-        <section class="caja lector">
-          ${navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? '<button class="btn azul ancho" type="button" id="cam" style="margin-bottom:12px">Escanear con cámara</button>' : ''}
-          <p class="nota" id="cam-nota" role="status" style="margin-bottom:12px"></p>
-          <div class="camara oculto" id="camara"><video id="video" playsinline muted></video></div>
+        <section class="lector">
+          ${navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? `<button class="btn escanear" type="button" id="cam">${ESCANEAR}</button>` : ''}
+          <div class="camara oculto" id="camara"><video id="video" playsinline muted></video><i class="rayo" aria-hidden="true"></i></div>
+          <p id="cam-nota" role="status"></p>
           <form id="f" novalidate>
-            <div class="campo"><label for="lectura">O escribe su código</label><input id="lectura" name="lectura" autocomplete="off" placeholder="ABC 123" maxlength="120"></div>
-            <div class="acciones"><button class="btn claro" type="submit">Verificar</button></div>
+            <label for="lectura">O escribe el código de 6 caracteres</label>
+            <div class="codigo-linea"><input id="lectura" name="lectura" autocomplete="off" autocapitalize="characters" placeholder="ABC 123" maxlength="120"><button class="btn" type="submit" aria-label="Verificar código">${trazo('<path d="M5 12h14M13 6l6 6-6 6"/>')}</button></div>
           </form>
-          <p class="nota" style="margin-top:12px">Si el código no aparece en vivo (con la banda en movimiento y la hora corriendo), puede ser una captura de pantalla. El sistema la rechaza porque cada código vence en minuto y medio.</p>
         </section>
-        <section id="resultado" aria-live="polite"><div class="caja"><p class="nota">Aquí verás los datos del cliente para confirmar o rechazar el canje.</p></div></section>
+        <section id="resultado" aria-live="polite"><div class="guia-canje">${App.taza({ id: 'americano' })}<h2>Listo para el siguiente cliente</h2><p class="nota">Aquí verás su nombre, su foto y la bebida que eligió. El código del cliente cambia cada minuto, así que una captura de pantalla no sirve.</p></div></section>
       </div>`;
     let verificacion = null, flujo = null, buscando = false;
     const form = $('#f');
@@ -163,22 +207,22 @@ const Personal = (() => {
       $('#lectura').value = '';
     }
     function pintar(f) {
-      const titulo = { listo: 'Canje válido', rechazado: 'Canje rechazado', confirmado: 'Canje confirmado' }[f.estado];
-      const icono = f.estado === 'rechazado' ? '✕' : '✓';
+      const titulo = { listo: 'Todo en orden', rechazado: 'No se puede canjear', confirmado: '¡Entregado!' }[f.estado];
+      const icono = trazo(f.estado === 'rechazado' ? '<path d="M7 7l10 10M17 7L7 17"/>' : '<path d="M5 12.500l4.500 4.500L19 7.500"/>');
       $('#resultado').innerHTML = `<div class="resultado ${f.estado}">
-        <div class="veredicto"><span aria-hidden="true">${icono}</span> ${titulo}</div>
+        <div class="veredicto"><span class="sello-estado">${icono}</span> ${titulo}</div>
         ${f.motivo ? `<p>${esc(f.motivo)}</p>` : ''}
+        ${f.bebida ? `<div class="bebida-sel">${App.taza(f.bebida)}<div><span>${f.estado === 'confirmado' ? 'Entregaste' : 'Pidió'}</span><h2>${esc(f.bebida.nombre)}</h2></div></div>` : ''}
         ${f.cliente ? `<div class="persona"><div class="avatar">${f.cliente.foto ? `<img src="${f.cliente.foto}" alt="Foto del cliente">` : esc(f.cliente.nombre.split(' ').slice(0, 2).map(x => x[0]).join(''))}</div>
-          <div><h2>${esc(f.cliente.nombre)}</h2><p class="nota">ID ${esc(f.cliente.identificacion)}${f.cliente.foto ? '' : ' · sin foto: pide su cédula'}</p></div></div>` : ''}
-        ${f.membresia ? `<div class="ficha" style="padding:12px"><dl><dt>Membresía</dt><dd>${esc(f.membresia.plan)} ${f.membresia.anio}</dd><dt>Estado</dt><dd>${esc(f.membresia.estado)}</dd><dt>Beneficio</dt><dd>${esc(f.beneficio)}</dd></dl></div>` : ''}
-        ${f.bebida ? `<div class="bebida-sel"><img src="${esc(f.bebida.foto)}" alt=""><div><span class="nota">Bebida elegida</span><h3>${esc(f.bebida.nombre)}</h3></div></div>` : ''}
-        ${f.estado === 'listo' ? `<div class="acciones"><button class="btn" id="ok" style="background:var(--verde)">Confirmar canje</button>
-          <select id="motivo" style="border:1.5px solid var(--arena);border-radius:8px;padding:.5rem;min-height:48px">
+          <div><h3>${esc(f.cliente.nombre)}</h3><p class="nota">Cédula ${esc(f.cliente.identificacion)}${f.cliente.foto ? '' : '. Sin foto: pide su cédula'}</p>${f.membresia ? `<span class="chapa">Socio ${esc(f.membresia.plan)}</span>` : ''}</div></div>` : ''}
+        ${f.estado === 'rechazado' && f.beneficio ? `<p class="nota">Bebida del día: ${esc(f.beneficio)}</p>` : ''}
+        ${f.estado === 'listo' ? `<button class="btn ancho confirmar" id="ok">Confirmar y entregar</button>
+          <details class="rechazo"><summary>Hay un problema</summary><div class="acciones"><select id="motivo" aria-label="Motivo del rechazo">
             <option>La persona no coincide con la cuenta</option><option>Bebida no disponible en este momento</option><option>El cliente desistió</option></select>
-          <button class="btn linea" id="no">Rechazar</button></div>` : ''}
-        ${f.estado === 'confirmado' ? `<p class="nota">Registrado a las ${hora(App.ahora())}. El cliente vuelve a tener su bebida desde las 00:00.</p>` : ''}
+          <button class="btn linea" id="no">Rechazar canje</button></div></details>` : ''}
+        ${f.estado === 'confirmado' ? `<p class="nota">Registrado a las ${hora(App.ahora())}. Podrá pedir otra bebida desde las 00:00.</p>` : ''}
       </div>`;
-      $('#resultado').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      $('#resultado').scrollIntoView({ block: innerWidth < 1000 ? 'start' : 'nearest', behavior: 'smooth' });
       if (f.estado !== 'listo' && $('#cam')) {
         const otro = document.createElement('button'); otro.className = 'btn azul'; otro.textContent = 'Escanear otro'; otro.onclick = escanear;
         $('.resultado').appendChild(otro);
@@ -186,7 +230,7 @@ const Personal = (() => {
       if (f.estado === 'listo') {
         $('#ok').onclick = async ev => {
           ev.target.disabled = true;
-          try { const r = await api('personal/confirmar', { verificacion }); verificacion = null; pintar(r.ficha); aviso('Canje confirmado.'); }
+          try { const r = await api('personal/confirmar', { verificacion }); verificacion = null; pintar(r.ficha); if (navigator.vibrate) navigator.vibrate([60, 40, 60]); }
           catch (e) { pintar({ estado: 'rechazado', motivo: e.message }); }
         };
         $('#no').onclick = async () => {
@@ -199,7 +243,7 @@ const Personal = (() => {
     let vivo = true;
     const detener = () => {
       buscando = false; if (flujo) flujo.getTracks().forEach(t => t.stop()); flujo = null;
-      const c = $('#camara'), b = $('#cam'); if (c) c.classList.add('oculto'); if (b) b.textContent = 'Escanear con cámara';
+      const c = $('#camara'), b = $('#cam'); if (c) c.classList.add('oculto'); if (b) b.innerHTML = ESCANEAR;
     };
     async function escanear() {
       if (buscando || flujo) return detener();
@@ -236,60 +280,88 @@ const Personal = (() => {
     alSalir(detener);
   }
 
+  // lista de canjes que crece sola; los nuevos entran resaltados
+  const vistos = new Set();
+  function filasCanje(canjes) {
+    const primera = !vistos.size;
+    const html = canjes.map((c, i) => {
+      const k = c.fecha + c.cliente, nuevo = !primera && !vistos.has(k); vistos.add(k);
+      return `<li class="${nuevo ? 'nuevo' : ''}" style="--i:${Math.min(i, 8)}">${App.taza({ id: c.bebidaId, foto: c.foto })}<div><b>${esc(c.cliente)}</b><small>${esc(c.bebida)}</small></div><div class="cuando"><b>${hora(c.fecha)}</b><small>${esc(c.personal)}</small></div></li>`;
+    }).join('');
+    if (primera && !canjes.length) vistos.add('-');
+    return html;
+  }
+
+  // los números suben (o bajan) hasta su valor nuevo
+  const anteriores = {};
+  function contar(el) {
+    const fin = +el.dataset.n, k = el.dataset.k, ini = envivo && k in anteriores ? anteriores[k] : 0, plata = 'plata' in el.dataset;
+    const poner = v => { el.textContent = plata ? dinero(v) : Math.round(v); };
+    anteriores[k] = fin;
+    if (ini === fin || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return poner(fin);
+    const t0 = performance.now(), dur = 700;
+    const paso = t => { const p = Math.min(1, (t - t0) / dur); poner(ini + (fin - ini) * (1 - Math.pow(1 - p, 3))); if (p < 1 && el.isConnected) requestAnimationFrame(paso); };
+    poner(ini); requestAnimationFrame(paso);
+    setTimeout(() => poner(fin), dur + 300);     // por si el navegador pausa la animación
+  }
+
   async function hoy() {
     const { canjes } = await api('personal/hoy');
-    pv().innerHTML = `${cabecera('Canjes de hoy', fecha(App.ahora()))}
-      <div class="caja tabla-env"><table><thead><tr><th>Hora</th><th>Cliente</th><th>Bebida</th><th>Atendió</th></tr></thead>
-      <tbody>${canjes.map(c => `<tr><td>${hora(c.fecha)}</td><td>${esc(c.cliente)}</td><td>${esc(c.bebida)}</td><td>${esc(c.personal)}</td></tr>`).join('') || '<tr><td colspan="4" class="nota">Aún no hay canjes hoy.</td></tr>'}</tbody></table></div>`;
+    pv().innerHTML = `<section class="hoy-panel ${envivo ? '' : 'sube'}"><div><p>Canjes de hoy</p><div class="grande" data-n="${canjes.length}" data-k="hoy"></div><p>${fecha(App.ahora(), { weekday: 'long', day: 'numeric', month: 'long' })}</p><a class="btn" href="#/personal/validar">Validar canje</a></div>${App.taza({ id: canjes[0] ? canjes[0].bebidaId : 'pasado', foto: canjes[0] && canjes[0].foto })}</section>
+      <section class="caja"><h2>Entregados hoy</h2>${canjes.length ? `<ul class="vivos">${filasCanje(canjes)}</ul>` : '<p class="vacia">Aún no hay canjes hoy. El primero aparecerá aquí.</p>'}</section>`;
+    $$('[data-n]').forEach(contar);
   }
 
   // ======================= RESUMEN =======================
   async function resumen() {
-    const r = await api('admin/resumen');
+    const [r, { canjes }] = await Promise.all([api('admin/resumen'), api('personal/hoy')]);
     const max = Math.max(1, ...r.dias.map(d => d.total));
     const W = 640, H = 220, pad = 28, bw = (W - pad) / r.dias.length;
     const paso = max <= 4 ? 1 : Math.ceil(max / 4);
     let guias = '';
     for (let v = 0; v <= max; v += paso) { const y = H - 24 - (v / max) * (H - 40); guias += `<line class="guia" x1="${pad}" x2="${W}" y1="${y}" y2="${y}"/><text class="eje" x="${pad - 8}" y="${y + 4}" text-anchor="end">${v}</text>`; }
     const barras = r.dias.map((d, i) => {
-      const h = (d.total / max) * (H - 40), x = pad + i * bw + bw * .22, w = bw * .56, y = H - 24 - h;
+      const h = (d.total / max) * (H - 40), x = pad + i * bw + bw * .2, w = bw * .6, y = H - 24 - h;
       const dt = new Date(d.dia);
-      const detalle = d.porBebida.filter(p => p.n).map(p => `${(r.bebidas.find(b => b.id === p.id) || {}).nombre}: ${p.n}`).join(' · ');
-      return `<path class="barra" data-info="${esc(dt.toLocaleDateString('es-EC', { weekday: 'short', day: 'numeric', month: 'short' }))} — ${d.total} canjes${detalle ? ' (' + esc(detalle) + ')' : ''}" d="${h > 0 ? `M${x},${H - 24} V${y + 4} a4,4 0 0 1 4,-4 h${w - 8} a4,4 0 0 1 4,4 V${H - 24} Z` : ''}"/>
+      const detalle = d.porBebida.filter(p => p.n).map(p => `${(r.bebidas.find(b => b.id === p.id) || {}).nombre}: ${p.n}`).join(', ');
+      return `<path class="barra" style="--i:${i}" data-info="${esc(dt.toLocaleDateString('es-EC', { weekday: 'short', day: 'numeric', month: 'short' }))}: ${d.total} ${d.total === 1 ? 'canje' : 'canjes'}${detalle ? ' (' + esc(detalle) + ')' : ''}" d="${h > 0 ? `M${x},${H - 24} V${y + 7} a7,7 0 0 1 7,-7 h${w - 14} a7,7 0 0 1 7,7 V${H - 24} Z` : ''}"/>
         <rect x="${pad + i * bw}" y="0" width="${bw}" height="${H - 24}" fill="transparent" data-i="${i}"/>
-        ${i % 2 === 0 || i === r.dias.length - 1 ? `<text class="eje" x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${dt.getDate()}/${dt.getMonth() + 1}</text>` : ''}`;
+        ${i % 2 === 1 || i === r.dias.length - 1 ? `<text class="eje" x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${dt.getDate()}/${dt.getMonth() + 1}</text>` : ''}`;
     }).join('');
-    const totPorBebida = r.bebidas.map(b => ({ nombre: b.nombre, n: r.dias.reduce((s, d) => s + (d.porBebida.find(p => p.id === b.id) || { n: 0 }).n, 0) }));
-    const maxB = Math.max(1, ...totPorBebida.map(b => b.n));
-    pv().innerHTML = `${cabecera('Resumen', fecha(App.ahora(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}
-      <div class="kpis">
-        <div class="caja kpi"><b>${r.activas}</b><span>membresías activas</span><small>${r.porPlan.map(p => `${esc(p.nombre)}: ${p.n}`).join(' · ')}</small></div>
-        <div class="caja kpi"><b>${r.canjesHoy}</b><span>canjes hoy</span></div>
-        <div class="caja kpi"><b>${r.rechazosHoy}</b><span>intentos rechazados hoy</span><small><a href="#/personal/canjes">Ver detalle</a></small></div>
-        <div class="caja kpi"><b>${dinero(r.ingresos)}</b><span>ingresos por membresías ${new Date(App.ahora()).getFullYear()}</span></div>
-        <div class="caja kpi"><b>${r.pendientes}</b><span>membresías por cobrar</span><small><a href="#/personal/membresias">Registrar pagos</a></small></div>
+    const tot = r.bebidas.map(b => ({ ...b, n: r.dias.reduce((s, d) => s + (d.porBebida.find(p => p.id === b.id) || { n: 0 }).n, 0) })).sort((a, b) => b.n - a.n);
+    const maxB = Math.max(1, ...tot.map(b => b.n)), h = new Date(App.ahora()).getHours();
+    pv().innerHTML = `<section class="hoy-panel ${envivo ? '' : 'sube'}">
+        <div><p>${h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'}, ${esc(yo.nombre.split(' ')[0])}</p><div class="grande" data-n="${r.canjesHoy}" data-k="canjes"></div><p>${r.canjesHoy === 1 ? 'canje' : 'canjes'} hoy${r.rechazosHoy ? ` <a class="rech" href="#/personal/canjes">${r.rechazosHoy} ${r.rechazosHoy === 1 ? 'rechazado' : 'rechazados'}</a>` : ''}</p><a class="btn" href="#/personal/validar">Validar canje</a></div>
+        ${App.taza({ id: canjes[0] ? canjes[0].bebidaId : 'pasado', foto: canjes[0] && canjes[0].foto })}
+      </section>
+      <div class="kpis ${envivo ? '' : 'sube'}">
+        <a class="caja kpi" href="#/personal/membresias"><span>Socios activos</span><b data-n="${r.activas}" data-k="activas"></b><small>${r.porPlan.map(p => `${esc(p.nombre)} ${p.n}`).join(', ')}</small></a>
+        <a class="caja kpi ${r.pendientes ? 'alerta' : ''}" href="#/personal/membresias"><span>Por cobrar</span><b data-n="${r.pendientes}" data-k="pend"></b><small>${r.pendientes ? 'Registrar pagos' : 'Todo al día'}</small></a>
+        <div class="caja kpi"><span>Ingresos ${new Date(App.ahora()).getFullYear()}</span><b data-n="${r.ingresos}" data-k="ing" data-plata></b><small>por membresías</small></div>
+        <a class="caja kpi" href="#/personal/clientes"><span>Clientes</span><b data-n="${r.clientes}" data-k="cli"></b><small>${r.usoPromedio.toFixed(1)} canjes por socio</small></a>
       </div>
       <div class="rejilla-admin">
-        <section class="caja"><h3>Canjes por día · últimos 14 días</h3><p class="nota" style="margin-bottom:10px">Toca o pasa el cursor sobre una barra para ver el detalle por bebida.</p>
-          <div class="grafico" id="graf"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Canjes por día en los últimos 14 días">${guias}${barras}</svg></div>
-          <details style="margin-top:10px"><summary class="nota">Ver como tabla</summary><table><thead><tr><th>Día</th><th>Canjes</th></tr></thead><tbody>${r.dias.map(d => `<tr><td>${fecha(d.dia, { weekday: 'short', day: 'numeric', month: 'short' })}</td><td>${d.total}</td></tr>`).join('')}</tbody></table></details>
+        <section class="caja"><h2>Últimos 14 días</h2><p class="nota">Toca una barra para ver las bebidas de ese día.</p>
+          <div class="grafico ${envivo ? '' : 'entra'}" id="graf"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Canjes por día en los últimos 14 días">${guias}${barras}</svg></div>
+          <details><summary class="nota">Ver como tabla</summary><table><thead><tr><th>Día</th><th>Canjes</th></tr></thead><tbody>${r.dias.map(d => `<tr><td>${fecha(d.dia, { weekday: 'short', day: 'numeric', month: 'short' })}</td><td>${d.total}</td></tr>`).join('')}</tbody></table></details>
         </section>
-        <section class="caja"><h3 style="margin-bottom:14px">Bebidas más pedidas · 14 días</h3>
-          <div class="barras-h">${totPorBebida.sort((a, b) => b.n - a.n).map(b => `<div><span>${esc(b.nombre)}</span><i style="width:${(b.n / maxB) * 100}%"></i><b>${b.n}</b></div>`).join('')}</div>
-          <p class="nota" style="margin-top:18px">${r.clientes} clientes registrados. Uso promedio en el año: <b>${r.usoPromedio.toFixed(1)}</b> canjes por socio activo.</p>
-        </section>
+        <section class="caja"><h2>Canjes de hoy</h2>${canjes.length ? `<ul class="vivos">${filasCanje(canjes.slice(0, 6))}</ul>` : '<p class="vacia">El primer canje del día aparecerá aquí.</p>'}</section>
+        <section class="caja ancha"><h2>Lo más pedido</h2><p class="nota">Últimos 14 días.</p>
+          <div class="pedidas ${envivo ? '' : 'entra'}">${tot.map((b, i) => `<div style="--i:${i}">${App.taza(b)}<span>${esc(b.nombre)}</span><i><u style="width:${(b.n / maxB) * 100}%"></u></i><b>${b.n}</b></div>`).join('')}</div></section>
       </div>`;
+    $$('[data-n]').forEach(contar);
     const g = $('#graf'), burbuja = document.createElement('div'); burbuja.className = 'burbuja oculto'; g.appendChild(burbuja);
     const ps = $$('.barra', g);
     $$('rect[data-i]', g).forEach(rc => {
-      rc.onmousemove = ev => {
-        const i = +rc.dataset.i, p = ps[i], box = g.getBoundingClientRect();
-        ps.forEach(x => x.classList.remove('activa')); p.classList.add('activa');
+      rc.onpointermove = rc.onpointerdown = ev => {
+        const p = ps[+rc.dataset.i], box = g.getBoundingClientRect();
+        ps.forEach(x => x.classList.toggle('activa', x === p));
         burbuja.textContent = p.dataset.info; burbuja.classList.remove('oculto');
-        burbuja.style.left = (ev.clientX - box.left) + 'px'; burbuja.style.top = (ev.clientY - box.top) + 'px';
+        const m = burbuja.offsetWidth / 2;
+        burbuja.style.left = Math.min(box.width - m, Math.max(m, ev.clientX - box.left)) + 'px'; burbuja.style.top = (ev.clientY - box.top) + 'px';
       };
-      rc.onmouseleave = () => { burbuja.classList.add('oculto'); ps.forEach(x => x.classList.remove('activa')); };
     });
+    g.onpointerleave = () => { burbuja.classList.add('oculto'); ps.forEach(x => x.classList.remove('activa')); };
   }
 
   // ======================= CLIENTES =======================
@@ -393,7 +465,7 @@ const Personal = (() => {
       </tbody></table><p style="margin-top:12px"><button class="btn claro chico" data-plan="">Agregar plan</button> <span class="nota">Los cambios de precio aplican a nuevas compras.</span></p></div>
       <h2 style="margin:28px 0 12px">Bebidas</h2>
       <div class="caja tabla-env"><table><thead><tr><th></th><th>Bebida</th>${cat.planes.map(p => `<th>${esc(p.nombre)}</th>`).join('')}<th>Estado</th><th></th></tr></thead><tbody>
-      ${cat.bebidas.map(b => `<tr><td><img src="${esc(b.foto)}" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover"></td><td><b>${esc(b.nombre)}</b><br><span class="nota">${esc(b.descripcion)}</span></td>
+      ${cat.bebidas.map(b => `<tr><td>${App.taza(b)}</td><td><b>${esc(b.nombre)}</b><br><span class="nota">${esc(b.descripcion)}</span></td>
         ${cat.planes.map(p => `<td><input type="checkbox" aria-label="${esc(b.nombre)} en ${esc(p.nombre)}" data-pb="${b.id}|${p.id}" ${planesDe(b.id).includes(p.id) ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--azul)"></td>`).join('')}
         <td><span class="estado ${b.activa ? 'ok' : 'no'}">${b.activa ? 'activa' : 'oculta'}</span></td><td><button class="btn claro chico" data-beb="${b.id}">Editar</button></td></tr>`).join('')}
       </tbody></table><p style="margin-top:12px"><button class="btn claro chico" data-beb="">Agregar bebida</button> <span class="nota">El té en la Básica está sujeto a confirmación: márcalo o desmárcalo aquí.</span></p></div>`;

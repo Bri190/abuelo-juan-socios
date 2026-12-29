@@ -97,6 +97,13 @@ const App = (() => {
     </div>`;
   }
 
+  // taza dibujada de cada bebida; si el local puso su propia foto, se usa esa en un círculo
+  const TAZAS = ['pasado', 'americano', 'espresso', 'te'];
+  function taza(b) {
+    const dibujada = TAZAS.includes(b.id) && (!b.foto || b.foto.startsWith('assets/fotos/'));
+    return `<img class="taza ${dibujada ? '' : 'foto'}" src="${esc(dibujada ? `assets/tazas/${b.id}.webp` : b.foto || LOGO)}" alt="" draggable="false">`;
+  }
+
   // ---- un solo reloj para todas las cuentas regresivas ----
   let alVencer = null;
   setInterval(() => {
@@ -202,7 +209,7 @@ const App = (() => {
   }
 
   return { $, $$, esc, api, aviso, cuenta, fecha, hora, fechaHora, dinero, iniciales, aro, ahora, sincronizar, sesiones,
-    navegar, ir, vigilar, enUso, sinConexion, alSalir, dialogo, enviarFormulario, fotoCuadrada, iniciar, LOGO, DIA,
+    taza, navegar, ir, vigilar, enUso, sinConexion, alSalir, dialogo, enviarFormulario, fotoCuadrada, iniciar, LOGO, DIA,
     get sucio() { return sucio; }, set sucio(v) { sucio = v; },
     instalacion, set alVencer(fn) { alVencer = fn; } };
 })();

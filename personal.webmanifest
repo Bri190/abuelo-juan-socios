@@ -5,8 +5,8 @@
   "start_url": "./personal.html",
   "scope": "./personal.html",
   "display": "standalone",
-  "background_color": "#0E283D",
-  "theme_color": "#0E283D",
+  "background_color": "#3B2014",
+  "theme_color": "#3B2014",
   "lang": "es",
   "icons": [
     { "src": "assets/icono-personal-180.png", "sizes": "180x180", "type": "image/png" },
