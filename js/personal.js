@@ -9,6 +9,7 @@ const Personal = (() => {
     if (v !== vez && Servidor.esLectura(ruta)) throw Object.assign(new Error('vista anterior'), { codigo: 'viejo' });
     return r;
   }
+  const dia = t => t ? fecha(t, { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
   const callados = ['sin_sesion', 'viejo'];
 
   const SECCIONES = [
@@ -243,9 +244,10 @@ const Personal = (() => {
     const { clientes: lista, total } = await api('admin/clientes', { q });
     pv().innerHTML = `${cabecera('Clientes', `${q ? lista.length + ' resultados' : total + ' registrados'}`, '<button class="btn azul chico" id="nuevo">Registrar cliente</button>')}
       <div class="herramientas"><input id="q" type="search" placeholder="Buscar por nombre, correo o cédula" value="${esc(q)}" style="width:min(100%,320px)"></div>
-      <div class="caja tabla-env"><table><thead><tr><th>Cliente</th><th>Identificación</th><th>Contacto</th><th>Membresía</th><th>Canjes</th><th>Estado</th><th></th></tr></thead><tbody>
+      <div class="caja tabla-env"><table><thead><tr><th>Cliente</th><th>Identificación</th><th>Contacto</th><th>Membresía</th><th>Pagó</th><th>Renueva</th><th>Canjes</th><th>Estado</th><th></th></tr></thead><tbody>
       ${lista.map(c => `<tr><td><b>${esc(c.nombres)} ${esc(c.apellidos)}</b></td><td>${esc(c.identificacion)}</td><td>${esc(c.email)}<br><span class="nota">${esc(c.telefono)}</span></td>
-        <td>${c.membresia ? `${esc(c.membresia.plan)} ${c.membresia.anio} <span class="estado ${c.membresia.estado === 'activa' ? 'ok' : 'pend'}">${c.membresia.estado}</span>` : '<span class="nota">—</span>'}</td>
+        <td>${c.membresia ? `${esc(c.membresia.plan)} <span class="estado ${c.membresia.estado === 'activa' ? 'ok' : 'pend'}">${c.membresia.estado}</span>` : '<span class="nota">sin membresía</span>'}</td>
+        <td style="white-space:nowrap">${dia(c.membresia && c.membresia.pagadoEn)}</td><td style="white-space:nowrap">${c.membresia && c.membresia.estado === 'activa' ? '01 ene ' + (c.membresia.anio + 1) : '—'}</td>
         <td>${c.canjes}</td><td><span class="estado ${c.estado === 'activo' ? 'ok' : 'no'}">${c.estado}</span></td>
         <td><button class="btn claro chico" data-editar="${c.id}">Editar</button> <button class="btn linea chico" data-clave="${c.id}">Olvidó su clave</button></td></tr>`).join('')}</tbody></table></div>`;
     let t; $('#q').oninput = ev => { clearTimeout(t); t = setTimeout(() => clientes(ev.target.value).then(() => { const i = $('#q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }), 300); };
@@ -286,9 +288,9 @@ const Personal = (() => {
     const [{ membresias: ms, pagos }, cat, { clientes: cls }] = await Promise.all([api('admin/membresias'), api('admin/catalogo'), api('admin/clientes', {})]);
     const anio = new Date(App.ahora()).getFullYear();
     const precio = id => (cat.planes.find(p => p.id === id) || {}).precio || 0;
-    pv().innerHTML = `${cabecera('Membresías y pagos', 'Vigencia por año calendario: del 1 de enero al 31 de diciembre.', '<button class="btn azul chico" id="nueva">Crear membresía</button>')}
+    pv().innerHTML = `${cabecera('Membresías y pagos', 'Un solo pago al año. Se activa al registrar el pago y vale hasta el 31 de diciembre. Lo pagado en diciembre cubre todo el año siguiente.', '<button class="btn azul chico" id="nueva">Crear membresía</button>')}
       <div class="herramientas"><select id="filtro"><option value="">Todas</option><option value="pendiente">Pendientes de pago</option><option value="activa">Activas</option><option value="anulada">Anuladas</option></select></div>
-      <div class="caja tabla-env"><table><thead><tr><th>Cliente</th><th>Plan</th><th>Año</th><th>Estado</th><th>Pagado</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+      <div class="caja tabla-env"><table><thead><tr><th>Cliente</th><th>Plan</th><th>Estado</th><th>Monto</th><th>Pagó</th><th>Renueva</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
       <h2 style="margin:28px 0 12px">Últimos pagos</h2>
       <div class="caja tabla-env"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Monto</th><th>Método</th><th>Referencia</th><th>Registró</th></tr></thead><tbody>
       ${pagos.map(p => `<tr><td>${fechaHora(p.fecha)}</td><td>${esc(p.cliente)}</td><td>${dinero(p.monto)}</td><td>${esc(p.metodo)}</td><td>${esc(p.referencia || '—')}</td><td>${esc(p.registradoPor || '—')}</td></tr>`).join('')}</tbody></table></div>`;
@@ -296,13 +298,13 @@ const Personal = (() => {
     const pintar = () => {
       const f = filtroMs = $('#filtro').value;
       $('#tb').innerHTML = ms.filter(m => !f || m.estado === f).map(m => `<tr><td><b>${esc(m.cliente)}</b><br><span class="nota">${esc(m.email)}</span></td>
-        <td>${esc((cat.planes.find(p => p.id === m.plan) || {}).nombre || m.plan)}</td><td>${m.anio}${m.anio < anio ? ' <span class="nota">(caducada)</span>' : ''}</td>
-        <td><span class="estado ${m.estado === 'activa' ? 'ok' : m.estado === 'pendiente' ? 'pend' : 'no'}">${m.estado}</span></td>
-        <td>${dinero(m.pagado)} <span class="nota">de ${dinero(precio(m.plan))}</span></td>
-        <td style="white-space:nowrap">${m.estado !== 'anulada' && m.pagado < precio(m.plan) ? `<button class="btn chico" data-pago="${m.id}">Registrar pago</button> ` : ''}<button class="btn claro chico" data-ed="${m.id}">Modificar</button></td></tr>`).join('') || '<tr><td colspan="6" class="nota">Sin resultados.</td></tr>';
+        <td>${esc((cat.planes.find(p => p.id === m.plan) || {}).nombre || m.plan)}</td>
+        <td><span class="estado ${m.estado === 'activa' && m.anio >= anio ? 'ok' : m.estado === 'pendiente' ? 'pend' : 'no'}">${m.estado === 'activa' && m.anio < anio ? 'vencida' : m.estado}</span></td>
+        <td>${dinero(m.pagado)} <span class="nota">de ${dinero(precio(m.plan))}</span></td><td style="white-space:nowrap">${dia(m.pagadoEn)}</td><td style="white-space:nowrap">${m.estado === 'activa' ? '01 ene ' + (m.anio + 1) : '—'}</td>
+        <td style="white-space:nowrap">${m.estado === 'pendiente' ? `<button class="btn chico" data-pago="${m.id}">Registrar pago</button> ` : ''}<button class="btn claro chico" data-ed="${m.id}">Modificar</button></td></tr>`).join('') || '<tr><td colspan="7" class="nota">Sin resultados.</td></tr>';
       $$('[data-pago]').forEach(b => b.onclick = () => {
         const m = ms.find(x => x.id === b.dataset.pago);
-        dialogo(`<h2>Registrar pago</h2><p class="nota" style="margin-bottom:12px">${esc(m.cliente)} · ${esc(m.plan)} ${m.anio}. Se activa al completar ${dinero(precio(m.plan))}.</p>
+        dialogo(`<h2>Registrar pago</h2><p class="nota" style="margin-bottom:12px">${esc(m.cliente)} · ${esc(m.plan)}. Se activa al completar ${dinero(precio(m.plan))}.</p>
           <div class="campo"><label>Monto</label><input name="monto" type="number" step="0.01" min="0" value="${Math.max(0, precio(m.plan) - m.pagado).toFixed(2)}"></div>
           <div class="campo"><label>Método</label><select name="metodo"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Deuna / billetera móvil</option></select></div>
           <div class="campo"><label>Referencia (opcional)</label><input name="referencia" placeholder="N.º de comprobante"></div>`,
@@ -320,7 +322,7 @@ const Personal = (() => {
     $('#nueva').onclick = () => dialogo(`<h2>Crear membresía</h2>
       <div class="campo"><label>Cliente</label><select name="clienteId">${cls.map(c => `<option value="${c.id}">${esc(c.nombres)} ${esc(c.apellidos)} · ${esc(c.identificacion)}</option>`).join('')}</select></div>
       <div class="fila-campos"><div class="campo"><label>Plan</label><select name="plan">${cat.planes.filter(p => p.activo).map(p => `<option value="${p.id}">${esc(p.nombre)} (${dinero(p.precio)})</option>`).join('')}</select></div>
-      <div class="campo"><label>Año</label><select name="anio"><option>${anio}</option><option>${anio + 1}</option></select></div></div>
+      <div class="campo"><label>Año</label><select name="anio"><option>${anio}</option><option ${new Date(App.ahora()).getMonth() === 11 ? 'selected' : ''}>${anio + 1}</option></select></div></div>
       <p class="nota">Se crea pendiente; se activa al registrar el pago.</p>`,
       async d => { await api('admin/membresia/crear', d); aviso('Membresía creada.'); membresias(); });
   }

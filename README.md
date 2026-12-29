@@ -15,7 +15,7 @@ Son dos aplicaciones que comparten la misma base de datos en internet, así que 
 - **Caja:** en *Validar canje* escribe el código de 6 caracteres (o escanea el QR en Chrome para Android) y confirma.
 - **Administración:** registra pagos, clientes, planes, bebidas, frases y usuarios de caja.
 - **Contraseña olvidada:** en *Olvidé mi contraseña* el cliente recibe un código por correo y crea una nueva. Si no le llega, administración genera uno en *Clientes → Olvidó su clave*.
-- Las membresías van del 1 de enero al 31 de diciembre. Se pagan solo en caja.
+- La membresía se paga una vez al año, solo en caja, y se activa al registrar el pago. Vale hasta el 31 de diciembre; lo pagado en diciembre cubre todo el año siguiente. Al vencer, la app del cliente se bloquea hasta que la active otra vez.
 
 ## Seguridad
 

@@ -35,6 +35,9 @@ const Cliente = (() => {
       if (turno !== vez) return;          // la persona ya pasó a otra pantalla
     }
     marco(seccion in vistas ? seccion : 'inicio');
+    avisoActivada();
+    if (!estado.membresia && !['historial', 'perfil', 'membresia'].includes(seccion)) return bloqueo();
+    if (estado.membresia) App.alVencer = () => App.navegar();
     try { await vista(sub); } catch (e) { if (e.codigo === 'red') aviso(e.message, true); else if (e.codigo !== 'sin_sesion') throw e; }
   }
   let vez = 0;
@@ -46,8 +49,9 @@ const Cliente = (() => {
   // Cada pocos segundos pregunta si algo cambió desde otro aparato o desde caja
   App.vigilar(6000, async () => {
     if (!estado || $('#tarjeta')) return;          // la pantalla del QR tiene su propia vigilancia
+    const vencio = estado.membresia && ahora() > estado.membresia.vence;   // terminó el año con la app abierta
     const { pulso } = await api('cliente/pulso');
-    if (pulso === estado.pulso) return;
+    if (pulso === estado.pulso && !vencio) return;
     const firma = e => JSON.stringify([e.beneficio, e.membresia, e.pendiente, e.siguiente, e.solicitud, e.frase && e.frase.fecha, e.cliente]);
     const antes = firma(estado);
     await traerEstado();
@@ -75,6 +79,32 @@ const Cliente = (() => {
     </div>`;
   }
   const vista = () => $('#vista');
+
+  // "Tu membresía ya está activa": sale una sola vez y se va sola
+  function avisoActivada() {
+    const m = estado.membresia; if (!m) return;
+    const k = 'aj_activada_' + m.id;
+    try { if (localStorage.getItem(k)) return; localStorage.setItem(k, '1'); } catch { return; }
+    const d = document.createElement('div');
+    d.className = 'activada'; d.setAttribute('role', 'status');
+    d.innerHTML = `<b>¡Tu membresía ya está activa!</b><span>Disfruta tu café de cada día hasta el 31 de diciembre de ${m.anio}.</span>`;
+    vista().before(d);
+    setTimeout(() => d.remove(), 9000);
+  }
+
+  // sin membresía la app queda bloqueada con la invitación a activarla
+  function bloqueo() {
+    const e = estado, p = e.pendiente, plan = p && e.planes.find(x => x.id === p.plan);
+    const titulo = p ? 'Solo falta tu pago en caja' : e.anterior ? `Tu membresía ${e.anterior} terminó` : 'Activa tu membresía';
+    const texto = p ? `Acércate a caja con tu cédula y paga ${plan ? dinero(plan.precio) : ''} por tu membresía ${esc(planNombre(p.plan))}. La app se desbloquea sola en ese momento.`
+      : `${e.anterior ? 'Actívala otra vez para seguir disfrutando' : 'Con ella tienes'} una bebida cada día. Se paga una sola vez y te sirve hasta el 31 de diciembre de ${e.anioDePago}.`;
+    vista().innerHTML = `<section class="bloqueado seccion">
+        <svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="#F0C48A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2"/></svg>
+        <h1>${titulo}</h1><p class="nota">${texto}</p>
+        <a class="btn ${p ? 'sobre-azul' : ''}" href="#/membresia">${p ? 'Cambiar de plan' : 'Activar mi membresía'}</a>
+      </section>
+      <section class="seccion"><a class="menu-local" href="${MENU_LOCAL}" target="_blank" rel="noopener"><div><span class="etiqueta">Cafetería & Parrillada</span><h3>Ver el menú del local</h3></div><span class="flecha" aria-hidden="true">↗</span></a></section>`;
+  }
 
   // ======================= ACCESO =======================
   function pantallaAcceso(html) {
@@ -188,14 +218,6 @@ const Cliente = (() => {
   // ======================= INICIO =======================
   function bloqueEstado() {
     const e = estado, m = e.membresia;
-    if (!m) {
-      return `<section class="socio">
-        <div><span class="sello">Sin membresía</span><h2>Tu café de cada día te espera</h2>
-          <p class="nota" style="margin-top:.4rem">Con una membresía anual tienes una bebida gratis cada 24 horas, del 1 de enero al 31 de diciembre.</p></div>
-        <div>${e.pendiente ? `<p style="margin-bottom:12px">Tu membresía ${esc(planNombre(e.pendiente.plan))} ${e.pendiente.anio} está <b>pendiente de pago</b>. Acércate a caja con tu cédula.</p>` : ''}
-          <a class="btn sobre-azul" href="#/membresia">${e.pendiente ? 'Ver mi solicitud' : 'Ver membresías'}</a></div>
-      </section>`;
-    }
     const b = e.beneficio, sol = e.solicitud;
     let derecha;
     if (sol) derecha = `<div class="socio-estado">${aro({ titulo: 'Listo', sub: 'en caja' })}<div class="texto"><strong>${esc(sol.bebida.nombre)} por canjear</strong><span class="nota">Muestra tu código al barista.</span><a class="btn sobre-azul" href="#/cafe">Mostrar mi código</a></div></div>`;
@@ -203,7 +225,7 @@ const Cliente = (() => {
     else derecha = `<div class="socio-estado">${aro({ fin: b.proximo, sub: 'para el próximo' })}<div class="texto"><strong>Ya disfrutaste tu ${esc(nombreBebida(b.ultimo.bebidaId).toLowerCase())}</strong><span class="nota">Tu próxima bebida: ${diaRelativo(b.proximo)}, ${hora(b.proximo)}</span></div></div>`;
     return `<section class="socio">
       <div>
-        <div class="plan-linea"><span class="sello">Socio ${esc(m.planNombre)}</span><span class="nota">${m.anio}</span></div>
+        <div class="plan-linea"><span class="sello">Socio ${esc(m.planNombre)}</span></div>
         <h2>Membresía ${esc(m.planNombre)}</h2>
         <p class="nota">Vigente hasta el 31 de diciembre de ${m.anio}</p>
         <div class="incluye">${e.bebidas.map(x => `<span>${esc(x.nombre)}</span>`).join('')}</div>
@@ -224,12 +246,11 @@ const Cliente = (() => {
   function vistaInicio() {
     const e = estado, m = e.membresia;
     const diasFin = m ? Math.ceil((m.vence - ahora()) / DIA) : null;
-    const renovar = m && diasFin <= 45 && !e.siguiente;
+    const renovar = e.puedeRenovar && diasFin <= 15;
     const f = e.frase;
     vista().innerHTML = `
       ${bloqueEstado()}
-      ${renovar ? `<div class="aviso-renovar"><p><b>Tu membresía termina en ${diasFin} ${diasFin === 1 ? 'día' : 'días'}.</b> Las membresías van del 1 de enero al 31 de diciembre. Renueva para ${m.anio + 1} y empieza el año con tu café.</p><a class="btn azul chico" href="#/membresia">Renovar</a></div>` : ''}
-      ${e.siguiente ? `<div class="aviso-renovar"><p>Tu membresía ${esc(planNombre(e.siguiente.plan))} ${e.siguiente.anio} está <b>${e.siguiente.estado === 'activa' ? 'lista' : 'pendiente de pago'}</b>.</p></div>` : ''}
+      ${renovar ? `<div class="aviso-renovar"><p><b>Tu membresía termina en ${diasFin} ${diasFin === 1 ? 'día' : 'días'}.</b> ${e.siguiente ? 'Tu renovación está pendiente de pago en caja.' : `Renuévala para ${m.anio + 1} y sigue con tu café sin pausas.`}</p><a class="btn azul chico" href="#/membresia">Renovar</a></div>` : ''}
       <div class="dos-col seccion">
         <section class="frase-dia">
           <span class="etiqueta">Revuelve tu día</span>
@@ -268,12 +289,6 @@ const Cliente = (() => {
   async function vistaCafe(sub) {
     const e = estado;
     App.alVencer = () => App.navegar();
-    if (!e.membresia) {
-      vista().innerHTML = `<h1>Mi café diario</h1><div class="bloqueado seccion">${aro({ titulo: '—', sub: 'sin membresía' })}
-        <h2>Necesitas una membresía activa</h2><p class="nota">Con la membresía Básica o Premium tienes una bebida al día durante todo el año.</p>
-        <a class="btn sobre-azul" href="#/membresia">${e.pendiente ? 'Ver mi solicitud' : 'Elegir membresía'}</a></div>`;
-      return;
-    }
     if (e.solicitud) return pantallaQR();
     const cerrada = e.ultimaCerrada;
     if (cerrada && cerrada.estado === 'canjeada' && ahora() - cerrada.cerrada < 90000) return pantallaExito(cerrada);
@@ -670,40 +685,39 @@ const Cliente = (() => {
 
   // ======================= MEMBRESÍA =======================
   function vistaMembresia() {
-    const e = estado, t = new Date(ahora()), anio = t.getFullYear();
-    const puedeSiguiente = t.getMonth() >= 10;
-    // en diciembre se propone el próximo año: el actual ya casi termina
-    const anioPorDefecto = puedeSiguiente && (e.membresia || t.getMonth() === 11) ? anio + 1 : anio;
-    const pend = e.pendiente;
-    vista().innerHTML = `<h1>Membresías ${anioPorDefecto}</h1>
-      <p class="nota" style="margin-top:.3rem;max-width:62ch">Todas las membresías van del 1 de enero al 31 de diciembre, sin importar cuándo las compres. Al terminar el año caducan y se renuevan para el siguiente.</p>
-      ${pend ? `<div class="aviso-renovar"><p>Tienes una solicitud <b>${esc(planNombre(pend.plan))} ${pend.anio}</b> pendiente de pago. Acércate a caja con tu cédula y paga ${dinero((e.planes.find(p => p.id === pend.plan) || {}).precio)}; se activa en cuanto la registren.</p></div>` : ''}
-      ${e.membresia ? `<div class="aviso-renovar"><p>Tu membresía actual: <b>${esc(e.membresia.planNombre)} ${e.membresia.anio}</b>, activa hasta el 31 de diciembre.</p></div>` : ''}
+    const e = estado, m = e.membresia, pend = e.pendiente, an = e.anioDePago;
+    if (m && !e.puedeRenovar) {
+      vista().innerHTML = `<h1>Tu membresía</h1><section class="ficha seccion" style="max-width:520px">
+        <span class="estado ok">Activa</span><h2 style="margin:10px 0 6px">Membresía ${esc(m.planNombre)}</h2>
+        <p>Te sirve hasta el 31 de diciembre de ${m.anio}. No tienes que pagar nada más hasta entonces.</p>
+        <a class="btn azul chico" style="margin-top:16px" href="#/cafe">Elegir mi café</a></section>`;
+      return;
+    }
+    vista().innerHTML = `<h1>${m ? 'Renueva tu membresía' : 'Activa tu membresía'}</h1>
+      <p class="nota" style="margin-top:.3rem;max-width:62ch">Se paga una sola vez y te sirve hasta el 31 de diciembre de ${an}.${m ? '' : ' Empiezas a usarla el mismo día que pagas.'}</p>
+      ${pend ? `<div class="aviso-renovar"><p>Elegiste <b>${esc(planNombre(pend.plan))}</b>. Acércate a caja con tu cédula y paga ${dinero((e.planes.find(p => p.id === pend.plan) || {}).precio)}: se activa en ese momento.</p></div>` : ''}
       <form id="f" class="seccion" novalidate>
         <div class="error-form oculto" role="alert"></div>
         <div class="planes">${e.planes.map((p, i) => `
           <label class="plan elegible ${i === e.planes.length - 1 ? 'destacado' : ''}">
             <input type="radio" name="plan" value="${p.id}" ${pend ? (pend.plan === p.id ? 'checked' : '') : (i === e.planes.length - 1 ? 'checked' : '')}>
             <span class="etiqueta">Membresía ${esc(p.nombre)}</span>
-            <div class="precio">${dinero(p.precio).replace('.00', '')} <small>al año</small></div>
+            <div class="precio">${dinero(p.precio).replace('.00', '')} <small>un solo pago al año</small></div>
             <p class="nota">${esc(p.descripcion)}</p>
             <ul>${e.catalogo.filter(b => b.planes.includes(p.id)).map(b => `<li>${esc(b.nombre)}</li>`).join('')}</ul>
             <p class="nota">Una bebida cada 24 horas.</p>
           </label>`).join('')}</div>
-        <div class="campo" style="max-width:260px;margin-top:18px"><label for="anio">Año de la membresía</label>
-          <select id="anio" name="anio">${[anio, anio + 1].filter(a => a === anio ? !e.membresia : puedeSiguiente).map(a => `<option value="${a}" ${a === anioPorDefecto ? 'selected' : ''}>${a} · del 1 ene al 31 dic</option>`).join('')}</select></div>
         <div class="opciones-pago">
-          <div class="opcion"><div><b>Pago en caja, en persona</b><br><span class="nota">Reserva aquí tu membresía y acércate a Abuelo Juan con tu cédula. La pagas en caja y el personal la activa en ese momento.</span></div></div>
+          <div class="opcion"><div><b>Pago en caja, en persona</b><br><span class="nota">Elige tu plan aquí y acércate a Abuelo Juan con tu cédula. Pagas en caja y tu app se activa al instante.</span></div></div>
         </div>
-        <button class="btn" type="submit">${pend ? 'Actualizar mi reserva' : 'Reservar membresía'}</button>
+        <button class="btn" type="submit">${pend ? 'Cambiar mi plan' : 'Elegir este plan'}</button>
       </form>`;
     const marcar = () => $$('.plan').forEach(l => l.classList.toggle('elegido', $('input', l).checked));
     $$('.plan input').forEach(i => i.onchange = marcar); marcar();
-    if (!$('#anio').options.length) { $('#f button[type=submit]').disabled = true; $('#anio').outerHTML = '<p class="nota">La membresía del próximo año se habilita desde noviembre.</p>'; }
     enviarFormulario($('#f'), async d => {
       if (!d.plan) throw new Error('Elige un plan.');
       const r = await api('cliente/membresia/solicitar', d);
-      aviso('Membresía reservada. Págala en caja con tu cédula para activarla.');
+      aviso('Listo. Paga en caja con tu cédula y se activa al instante.');
       location.hash = '#/inicio';
     });
   }
@@ -711,7 +725,6 @@ const Cliente = (() => {
   // ======================= PERFIL =======================
   async function vistaPerfil() {
     const c = estado.cliente, m = estado.membresia;
-    const h = await api('cliente/historial');
     vista().innerHTML = `<div class="perfil-cab">
         <label class="avatar" style="cursor:pointer" title="Cambiar foto">${c.foto ? `<img src="${c.foto}" alt="Tu foto">` : esc(iniciales(c.nombres, c.apellidos))}<input type="file" accept="image/*" id="foto" class="sr"></label>
         <div><h1 style="font-size:1.5rem">${esc(c.nombres)} ${esc(c.apellidos)}</h1><p class="nota">Socio desde ${fecha(c.creado, { month: 'long', year: 'numeric' })}</p>
@@ -719,10 +732,9 @@ const Cliente = (() => {
       </div>
       <div class="dos-col seccion">
         <section class="ficha"><h3 style="margin-bottom:12px">Membresía</h3>
-          ${m ? `<dl><dt>Plan</dt><dd>${esc(m.planNombre)}</dd><dt>Año</dt><dd>${m.anio}</dd><dt>Vigencia</dt><dd>1 ene – 31 dic ${m.anio}</dd><dt>Estado</dt><dd><span class="estado ok">Activa</span></dd></dl>`
-              : `<p class="nota">${estado.pendiente ? `Solicitud ${esc(planNombre(estado.pendiente.plan))} ${estado.pendiente.anio} pendiente de pago.` : 'No tienes una membresía activa.'}</p>`}
-          <a class="btn azul chico" style="margin-top:14px" href="#/membresia">${m ? 'Renovar o ver planes' : 'Ver membresías'}</a>
-          ${h.pagos.length ? `<h3 style="margin:18px 0 6px">Pagos</h3><ul class="lista">${h.pagos.map(p => `<li><span class="nota">${fecha(p.fecha, { day: '2-digit', month: 'short', year: 'numeric' })}</span><span>${esc(p.metodo)}</span><b>${dinero(p.monto)}</b></li>`).join('')}</ul>` : ''}
+          ${m ? `<dl><dt>Plan</dt><dd>${esc(m.planNombre)}</dd><dt>Válida hasta</dt><dd>31 dic ${m.anio}</dd><dt>Estado</dt><dd><span class="estado ok">Activa</span></dd></dl>`
+              : `<p class="nota">${estado.pendiente ? `Plan ${esc(planNombre(estado.pendiente.plan))} pendiente de pago en caja.` : 'No tienes una membresía activa.'}</p>`}
+          ${!m || estado.puedeRenovar ? `<a class="btn azul chico" style="margin-top:14px" href="#/membresia">${m ? 'Renovar' : 'Activar mi membresía'}</a>` : ''}
         </section>
         <section class="ficha"><h3 style="margin-bottom:12px">Datos personales</h3>
           <dl><dt>Identificación</dt><dd>${esc(c.identificacion)}</dd><dt>Correo</dt><dd>${esc(c.email)}</dd><dt>Nacimiento</dt><dd>${fecha(c.nacimiento + 'T12:00')}</dd></dl>

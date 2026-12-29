@@ -376,3 +376,7 @@ dialog .acciones { justify-content: flex-end; margin-top: 8px; }
 .marcas { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
 
 .sin-red { min-height: 90vh; display: grid; justify-items: center; align-content: center; gap: 14px; text-align: center; padding: 24px; }
+
+.activada { margin: 6px 18px 12px; background: var(--verde); color: #fff; border-radius: 12px; padding: 14px 18px; display: grid; gap: 2px; animation: subir .3s ease; }
+.activada b { font-size: 1.1rem; }
+.bloqueado h1 { font-size: 1.6rem; }
