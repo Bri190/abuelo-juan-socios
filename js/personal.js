@@ -444,12 +444,17 @@ const Personal = (() => {
   }
 
   // ======================= FRASES =======================
+  let buscaFrase = '';
   async function frases() {
     const cat = await api('admin/catalogo');
     const uso = id => (cat.usoFrases.find(u => u.id === id) || { n: 0 }).n;
-    pv().innerHTML = `${cabecera('Frases de Revuelve tu día', `${cat.frases.filter(f => f.activa).length} activas. El sistema no repite las últimas frases de cada cliente.`, '<button class="btn azul chico" data-fr="">Agregar frase</button>')}
+    pv().innerHTML = `${cabecera('Frases de Revuelve tu día', `${cat.frases.filter(f => f.activa).length} activas. Salen al azar y nadie repite una hasta haberlas visto todas.`, '<button class="btn azul chico" data-fr="">Agregar frase</button>')}
+      <div class="herramientas"><input id="bf" type="search" placeholder="Buscar una frase" aria-label="Buscar una frase" value="${esc(buscaFrase)}" style="width:min(100%,320px)"></div>
       <div class="caja tabla-env"><table><thead><tr><th>#</th><th>Frase</th><th>Veces revelada</th><th>Estado</th><th></th></tr></thead><tbody>
       ${cat.frases.map(f => `<tr><td>${f.id}</td><td>${esc(f.texto)}</td><td>${uso(f.id)}</td><td><span class="estado ${f.activa ? 'ok' : 'no'}">${f.activa ? 'activa' : 'pausada'}</span></td><td><button class="btn claro chico" data-fr="${f.id}">Editar</button></td></tr>`).join('')}</tbody></table></div>`;
+    const sinTilde = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const filtrar = () => { buscaFrase = $('#bf').value; const q = sinTilde(buscaFrase.trim()); $$('#pv tbody tr').forEach(r => { r.hidden = !!q && !sinTilde(r.cells[1].textContent).includes(q); }); };
+    $('#bf').oninput = filtrar; filtrar();
     $$('[data-fr]').forEach(b => b.onclick = () => {
       const f = cat.frases.find(x => String(x.id) === b.dataset.fr) || { texto: '', activa: true };
       dialogo(`<h2>${f.id ? 'Editar frase' : 'Nueva frase'}</h2>

@@ -25,6 +25,11 @@ const Cliente = (() => {
     return `<img class="taza ${dibujada ? '' : 'foto'}" src="${esc(dibujada ? `assets/tazas/${b.id}.webp` : img(b.foto, 400) || LOGO)}" alt="" draggable="false">`;
   }
 
+  // comillas dentro de la frase: simples, porque la frase ya va entre comillas dobles
+  const cita = s => String(s).replace(/"([^"]*)"/g, '‘$1’');
+  // las frases largas van un poco más pequeñas para que quepan en la taza
+  const enTaza = s => { const p = $('#frase-taza'); p.textContent = cita(s); p.classList.toggle('larga', s.length > 62); };
+
   let estado = null;
 
   async function mostrar(seccion, sub) {
@@ -254,7 +259,7 @@ const Cliente = (() => {
       <div class="dos-col">
         <section class="frase-dia con-taza">
           ${f && f.bloqueada
-            ? `<span class="etiqueta">Tu frase de hoy</span><blockquote>${esc(f.texto)}</blockquote>`
+            ? `<span class="etiqueta">Tu frase de hoy</span><blockquote>${esc(cita(f.texto))}</blockquote>`
             : `<h3 style="font-size:1.25rem">Tu frase de hoy está en el fondo de la taza</h3><a class="btn azul" href="#/revuelve" style="justify-self:start">Revolver</a>`}
           ${taza({ id: 'espresso' })}
         </section>
@@ -402,7 +407,7 @@ const Cliente = (() => {
     const taza = Taza.crear($('#taza'));
     alSalir(() => taza.detener());
     const rs = () => taza.redibujar(); window.addEventListener('resize', rs); alSalir(() => window.removeEventListener('resize', rs));
-    if (bloqueada) { taza.quieta(true); $('#frase-taza').textContent = f.texto; $('#frase-taza').classList.add('visible'); panelFrase(f); }
+    if (bloqueada) { taza.quieta(true); enTaza(f.texto); $('#frase-taza').classList.add('visible'); panelFrase(f); }
     else $('#panel').innerHTML = `<span class="etiqueta">Tu frase de hoy</span><h2>Todavía no la revelas</h2><p class="nota">Toca “Revolver mi café”. Cuando el remolino se calme, aparecerá tu frase. La puedes compartir o guardar como tarjeta.</p>`;
     $('#revolver').onclick = async ev => {
       ev.target.disabled = true;
@@ -411,7 +416,7 @@ const Cliente = (() => {
       catch (e) { aviso(e.message, true); ev.target.disabled = false; if (e.extra && e.extra.frase) { App.sucio = true; App.navegar(); } return; }
       estado.frase = r.frase;
       ev.target.textContent = 'Revolviendo…'; ev.target.dataset.girando = '1';
-      $('#frase-taza').textContent = r.frase.texto;
+      enTaza(r.frase.texto);
       taza.revolver(() => { delete ev.target.dataset.girando; ev.target.textContent = 'Ya revolviste tu café de hoy'; panelFrase(r.frase); }, () => $('#frase-taza').classList.add('visible'));
     };
   }
@@ -422,8 +427,8 @@ const Cliente = (() => {
       <div class="temporizador"><div><span class="nota">Nueva frase en</span><br><b data-cuenta="${f.proxima}">${App.cuenta(f.proxima - ahora())}</b></div></div>
       <div class="acciones"><button class="btn" id="compartir">Compartir</button><button class="btn claro" id="guardar">Guardar tarjeta</button></div>
       <div class="acciones" style="font-size:.9rem">
-        <a target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('“' + f.texto + '” · Revuelve tu día con Abuelo Juan ☕')}">WhatsApp</a>
-        <a target="_blank" rel="noopener" href="https://x.com/intent/post?text=${encodeURIComponent('“' + f.texto + '” · Abuelo Juan, Cafetería & Parrillada')}">X</a>
+        <a target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('“' + cita(f.texto) + '” · Revuelve tu día con Abuelo Juan ☕')}">WhatsApp</a>
+        <a target="_blank" rel="noopener" href="https://x.com/intent/post?text=${encodeURIComponent('“' + cita(f.texto) + '” · Abuelo Juan, Cafetería & Parrillada')}">X</a>
       </div>
       <p class="nota">Compartir o guardar no desbloquea otra frase.</p>`;
     $('#guardar').onclick = () => vistaPrevia(f.texto);
@@ -602,7 +607,7 @@ const Cliente = (() => {
     // frase en serif, ajustada para que quepa en 4 líneas como máximo
     x.textAlign = 'center'; x.textBaseline = 'alphabetic';
     let tam = 84, lineas;
-    do { x.font = `italic ${tam}px ${SERIF}`; lineas = partir(x, `“${texto}”`, 820); tam -= 4; } while (lineas.length > 4 && tam > 50);
+    do { x.font = `italic ${tam}px ${SERIF}`; lineas = partir(x, `“${cita(texto)}”`, 820); tam -= 4; } while (lineas.length > 3 && tam > (lineas.length > 4 ? 50 : 68));
     tam += 4;
     const alto = tam * 1.18, centro = 535, inicio = centro - (lineas.length - 1) * alto / 2 + tam * .35;
     x.fillStyle = '#3A2416';
@@ -663,7 +668,7 @@ const Cliente = (() => {
       delMes.forEach(it => {
         const k = clave(it.fecha);
         if (k !== dia) { lista += `<h3>${new Date(it.fecha).toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' })}</h3>`; dia = k; }
-        lista += frases ? `<p class="dicho">“${esc(it.texto)}”</p>`
+        lista += frases ? `<p class="dicho">“${esc(cita(it.texto))}”</p>`
           : `<div class="fila">${taza(bebidaDe(it))}<div><b>${esc(it.bebida)}</b><small>${it.motivo ? esc(it.motivo) : hora(it.fecha)}</small></div>${it.estado === 'Confirmado' ? '' : '<span class="estado no">No entregado</span>'}</div>`;
       });
       const cafes = delMes.filter(x => x.estado === 'Confirmado').length;

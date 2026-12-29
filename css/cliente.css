@@ -158,3 +158,4 @@ a.cafe-card:hover .taza, a.cafe-card:active .taza { transform: translateX(-50%) 
 .escenario { min-width: 0; padding-inline: 14px; } .taza-caja { width: min(100%, 400px); }
 .cliente > div { min-width: 0; }
 @media (min-width: 900px) { .contenido { max-width: 1060px; } .barra { grid-auto-columns: minmax(212px, 1fr); } }
+.frase-taza.larga { font-size: clamp(.72rem, 2.9vw, .92rem); width: 50%; }
