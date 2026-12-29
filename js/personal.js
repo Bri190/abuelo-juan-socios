@@ -99,16 +99,45 @@ const Personal = (() => {
   }
 
   // ======================= VALIDAR CANJE =======================
+  // Lector de QR: usa el del navegador si existe (Android) y, si no, jsQR (iPhone, computadoras).
+  // La versión está fija y el navegador comprueba su huella antes de ejecutarla.
+  let lector = null;
+  function lectorQR() {
+    return lector = lector || (async () => {
+      try {
+        if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) {
+          const d = new BarcodeDetector({ formats: ['qr_code'] });
+          return async v => { const r = await d.detect(v); return r[0] ? r[0].rawValue : null; };
+        }
+      } catch {}
+      await new Promise((ok, mal) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js'; s.crossOrigin = 'anonymous';
+        s.integrity = 'sha256-vEDIoVGWI2sjFNsIVvcsoLSZgM1UE7jIUqc0n1/uCFk=';
+        s.onload = ok; s.onerror = () => mal(new Error('lector')); document.head.appendChild(s);
+      });
+      const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+      return async v => {
+        const e = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
+        c.width = Math.round(v.videoWidth * e); c.height = Math.round(v.videoHeight * e);
+        x.drawImage(v, 0, 0, c.width, c.height);
+        const r = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'dontInvert' });
+        return r ? r.data : null;
+      };
+    })().catch(e => { lector = null; throw e; });
+  }
+
   function validar() {
     pv().innerHTML = `${cabecera('Validar canje', 'Escanea el QR del cliente o escribe el código de 6 caracteres que aparece debajo.')}
       <div class="validador">
         <section class="caja lector">
+          ${navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? '<button class="btn azul ancho" type="button" id="cam" style="margin-bottom:12px">Escanear con cámara</button>' : ''}
+          <p class="nota" id="cam-nota" role="status" style="margin-bottom:12px"></p>
           <div class="camara oculto" id="camara"><video id="video" playsinline muted></video></div>
           <form id="f" novalidate>
-            <div class="campo"><label for="lectura">Código del cliente</label><input id="lectura" name="lectura" autocomplete="off" placeholder="ABC 123" maxlength="120"></div>
-            <div class="acciones"><button class="btn azul" type="submit">Verificar</button>${'BarcodeDetector' in window && navigator.mediaDevices ? '<button class="btn claro" type="button" id="cam">Escanear con cámara</button>' : ''}</div>
+            <div class="campo"><label for="lectura">O escribe su código</label><input id="lectura" name="lectura" autocomplete="off" placeholder="ABC 123" maxlength="120"></div>
+            <div class="acciones"><button class="btn claro" type="submit">Verificar</button></div>
           </form>
-          <p class="nota" id="cam-nota" style="margin-top:12px"></p>
           <p class="nota" style="margin-top:12px">Si el código no aparece en vivo (con la banda en movimiento y la hora corriendo), puede ser una captura de pantalla. El sistema la rechaza porque cada código vence en minuto y medio.</p>
         </section>
         <section id="resultado" aria-live="polite"><div class="caja"><p class="nota">Aquí verás los datos del cliente para confirmar o rechazar el canje.</p></div></section>
@@ -149,6 +178,11 @@ const Personal = (() => {
           <button class="btn linea" id="no">Rechazar</button></div>` : ''}
         ${f.estado === 'confirmado' ? `<p class="nota">Registrado a las ${hora(App.ahora())}. El cliente vuelve a tener su bebida desde las 00:00.</p>` : ''}
       </div>`;
+      $('#resultado').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (f.estado !== 'listo' && $('#cam')) {
+        const otro = document.createElement('button'); otro.className = 'btn azul'; otro.textContent = 'Escanear otro'; otro.onclick = escanear;
+        $('.resultado').appendChild(otro);
+      }
       if (f.estado === 'listo') {
         $('#ok').onclick = async ev => {
           ev.target.disabled = true;
@@ -161,23 +195,44 @@ const Personal = (() => {
         };
       }
     }
-    // cámara con BarcodeDetector (Chrome en Android, macOS y ChromeOS)
-    if ($('#cam')) $('#cam').onclick = async () => {
+    // ---- cámara: lee el QR y lo verifica sola ----
+    let vivo = true;
+    const detener = () => {
+      buscando = false; if (flujo) flujo.getTracks().forEach(t => t.stop()); flujo = null;
+      const c = $('#camara'), b = $('#cam'); if (c) c.classList.add('oculto'); if (b) b.textContent = 'Escanear con cámara';
+    };
+    async function escanear() {
+      if (buscando || flujo) return detener();
+      const nota = $('#cam-nota'), boton = $('#cam'); nota.textContent = ''; boton.disabled = true;
       try {
-        flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        const v = $('#video'); v.srcObject = flujo; await v.play();
-        $('#camara').classList.remove('oculto');
-        const det = new BarcodeDetector({ formats: ['qr_code'] });
+        const leer = await lectorQR();
+        flujo = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+        if (!vivo) return detener();
+        const v = $('#video'); v.srcObject = flujo; $('#camara').classList.remove('oculto'); await v.play();
+        boton.textContent = 'Cerrar cámara'; nota.textContent = 'Apunta al QR del cliente. Se lee solo.';
+        $('#camara').scrollIntoView({ block: 'center', behavior: 'smooth' });
         buscando = true;
         const ciclo = async () => {
           if (!buscando) return;
-          try { const c = await det.detect(v); if (c[0]) { buscando = false; detener(); return verificar(c[0].rawValue); } } catch {}
-          requestAnimationFrame(ciclo);
+          let texto = null; try { texto = v.readyState >= 2 ? await leer(v) : null; } catch {}
+          if (!buscando) return;
+          if (texto && texto.startsWith('AJ1.')) {
+            detener(); nota.textContent = ''; if (navigator.vibrate) navigator.vibrate(80);
+            return verificar(texto);
+          }
+          if (texto) nota.textContent = 'Ese QR no es de la app de Abuelo Juan.';
+          setTimeout(ciclo, 120);
         };
         ciclo();
-      } catch { $('#cam-nota').textContent = 'No se pudo abrir la cámara. Escribe el código de 6 caracteres.'; $('#cam').remove(); }
-    };
-    const detener = () => { buscando = false; if (flujo) flujo.getTracks().forEach(t => t.stop()); flujo = null; const c = $('#camara'); if (c) c.classList.add('oculto'); };
+      } catch (e) {
+        detener();
+        nota.textContent = { NotAllowedError: 'La cámara está bloqueada. Permítela en los ajustes del navegador para esta página y vuelve a intentar.',
+          NotFoundError: 'Este aparato no tiene cámara. Escribe el código de 6 caracteres.', NotReadableError: 'Otra aplicación está usando la cámara. Ciérrala y vuelve a intentar.' }[e.name]
+          || 'No se pudo abrir la cámara. Intenta otra vez o escribe el código de 6 caracteres.';
+      } finally { boton.disabled = false; }
+    }
+    if ($('#cam')) $('#cam').onclick = escanear;
+    alSalir(() => { vivo = false; });
     alSalir(detener);
   }
 
