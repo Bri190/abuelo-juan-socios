@@ -147,7 +147,7 @@ const Personal = (() => {
           <select id="motivo" style="border:1.5px solid var(--arena);border-radius:8px;padding:.5rem;min-height:48px">
             <option>La persona no coincide con la cuenta</option><option>Bebida no disponible en este momento</option><option>El cliente desistió</option></select>
           <button class="btn linea" id="no">Rechazar</button></div>` : ''}
-        ${f.estado === 'confirmado' ? `<p class="nota">Registrado a las ${hora(App.ahora())}. El cliente vuelve a tener beneficio en 24 horas.</p>` : ''}
+        ${f.estado === 'confirmado' ? `<p class="nota">Registrado a las ${hora(App.ahora())}. El cliente vuelve a tener su bebida desde las 00:00.</p>` : ''}
       </div>`;
       if (f.estado === 'listo') {
         $('#ok').onclick = async ev => {

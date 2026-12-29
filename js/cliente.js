@@ -222,7 +222,7 @@ const Cliente = (() => {
     let derecha;
     if (sol) derecha = `<div class="socio-estado">${aro({ titulo: 'Listo', sub: 'en caja' })}<div class="texto"><strong>${esc(sol.bebida.nombre)} por canjear</strong><span class="nota">Muestra tu código al barista.</span><a class="btn sobre-azul" href="#/cafe">Mostrar mi código</a></div></div>`;
     else if (b.disponible) derecha = `<div class="socio-estado">${aro({ titulo: 'Hoy', sub: 'disponible' })}<div class="texto"><strong>Tu café de hoy está disponible</strong><span class="nota">Elige tu bebida y canjéala en caja.</span><a class="btn" href="#/cafe">Elegir mi café</a></div></div>`;
-    else derecha = `<div class="socio-estado">${aro({ fin: b.proximo, sub: 'para el próximo' })}<div class="texto"><strong>Ya disfrutaste tu ${esc(nombreBebida(b.ultimo.bebidaId).toLowerCase())}</strong><span class="nota">Tu próxima bebida: ${diaRelativo(b.proximo)}, ${hora(b.proximo)}</span></div></div>`;
+    else derecha = `<div class="socio-estado">${aro({ fin: b.proximo, sub: 'para el próximo' })}<div class="texto"><strong>Ya disfrutaste tu ${esc(nombreBebida(b.ultimo.bebidaId).toLowerCase())}</strong><span class="nota">Tu próxima bebida se habilita esta medianoche.</span></div></div>`;
     return `<section class="socio">
       <div>
         <div class="plan-linea"><span class="sello">Socio ${esc(m.planNombre)}</span></div>
@@ -263,7 +263,7 @@ const Cliente = (() => {
           <ol class="nota" style="margin:0;padding-left:1.1rem;display:grid;gap:.4rem">
             <li>Elige tu bebida en <b>Mi café</b>.</li>
             <li>Muestra tu código en vivo al barista. Se renueva cada minuto.</li>
-            <li>Disfruta. Tu siguiente bebida se habilita 24 horas después del canje.</li>
+            <li>Disfruta. Cada día, desde las 00:00, tienes una nueva bebida.</li>
           </ol>
         </section>
       </div>
@@ -303,7 +303,7 @@ const Cliente = (() => {
       vista().innerHTML = `<h1>Mi café diario</h1>
         <div class="bloqueado seccion">${aro({ fin: b.proximo, clase: 'grande', sub: 'para tu próximo café' })}
           <h2>Ya disfrutaste tu ${esc(nombreBebida(b.ultimo.bebidaId).toLowerCase())} de hoy</h2>
-          <p class="nota">Lo canjeaste ${fechaHora(b.ultimo.fecha)}. Tu siguiente bebida se habilita 24 horas después: ${diaRelativo(b.proximo)}, ${hora(b.proximo)}</p>
+          <p class="nota">Lo canjeaste ${fechaHora(b.ultimo.fecha)}. Tu siguiente bebida se habilita esta medianoche, a las 00:00.</p>
           <a class="btn sobre-azul" href="#/revuelve">Mientras tanto, revuelve tu día</a>
         </div>`;
       return;
@@ -317,7 +317,7 @@ const Cliente = (() => {
             <span class="etiqueta">Incluido en tu membresía ${esc(e.membresia.planNombre)}</span>
             <h2>${esc(sel.nombre)}</h2>
             <p>${esc(sel.descripcion)}</p>
-            <p class="nota">Al confirmar se genera tu código para canjear en caja. Después del canje, tu siguiente bebida estará disponible en 24 horas.</p>
+            <p class="nota">Al confirmar se genera tu código para canjear en caja. Tienes una bebida por día; la siguiente se habilita a las 00:00.</p>
             <div class="acciones"><button class="btn" id="confirmar">Confirmar mi ${esc(sel.nombre.toLowerCase())}</button><a class="btn claro" href="#/cafe">Cambiar</a></div>
           </div>
         </div>`;
@@ -395,12 +395,12 @@ const Cliente = (() => {
   }
 
   function pantallaExito(c) {
-    const fin = c.cerrada + DIA;
+    const fin = estado.beneficio.proximo;
     vista().innerHTML = `<h1>Mi café diario</h1>
       <div class="exito seccion"><img src="${img(c.bebida.foto, 300)}" alt="">
         <h2>¡Canje confirmado! Disfruta tu ${esc(c.bebida.nombre.toLowerCase())}</h2>
-        <p class="nota">Canje registrado a las ${hora(c.cerrada)} en caja. Tu próxima bebida estará lista mañana a esta misma hora.</p>
-        ${aro({ fin, sub: 'para el próximo' })}
+        <p class="nota">Canje registrado a las ${hora(c.cerrada)} en caja. Tu próxima bebida se habilita a las 00:00.</p>
+        ${fin ? aro({ fin, sub: 'para el próximo' }) : ''}
         <a class="btn sobre-azul" href="#/revuelve">Revuelve tu día</a></div>`;
   }
 
@@ -705,7 +705,7 @@ const Cliente = (() => {
             <div class="precio">${dinero(p.precio).replace('.00', '')} <small>un solo pago al año</small></div>
             <p class="nota">${esc(p.descripcion)}</p>
             <ul>${e.catalogo.filter(b => b.planes.includes(p.id)).map(b => `<li>${esc(b.nombre)}</li>`).join('')}</ul>
-            <p class="nota">Una bebida cada 24 horas.</p>
+            <p class="nota">Una bebida cada día.</p>
           </label>`).join('')}</div>
         <div class="opciones-pago">
           <div class="opcion"><div><b>Pago en caja, en persona</b><br><span class="nota">Elige tu plan aquí y acércate a Abuelo Juan con tu cédula. Pagas en caja y tu app se activa al instante.</span></div></div>
