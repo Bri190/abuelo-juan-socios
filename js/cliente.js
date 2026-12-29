@@ -140,24 +140,51 @@ const Cliente = (() => {
 
   function vistaRecuperar() {
     pantallaAcceso(`
-      <h1>Recupera tu acceso</h1>
-      <p class="nota">Acércate a caja con tu cédula y pide un código de acceso. Vale 30 minutos. Escríbelo aquí y crea tu nueva contraseña.</p>
-      <form id="f2" novalidate>
+      <h1>Crea una nueva contraseña</h1>
+      <form id="f1" novalidate>
+        <p class="nota" style="margin-bottom:1.2rem">Escribe el correo de tu cuenta y te enviamos un código.</p>
         <div class="error-form oculto" role="alert"></div>
         <div class="campo"><label for="e">Correo electrónico</label><input id="e" name="email" type="email" autocomplete="username" required></div>
-        <div class="campo"><label for="c">Código que te dieron en caja</label><input id="c" name="codigo" autocomplete="one-time-code" autocapitalize="characters" maxlength="10" required></div>
+        <button class="btn ancho" type="submit">Enviarme el código</button>
+      </form>
+      <form id="f2" class="oculto" novalidate>
+        <p class="nota" id="aviso-codigo" style="margin-bottom:1.2rem"></p>
+        <div class="error-form oculto" role="alert"></div>
+        <input type="email" id="e2" name="email" autocomplete="username" class="sr" tabindex="-1" aria-hidden="true" readonly>
+        <div class="campo"><label for="c">Código de 8 caracteres</label><input id="c" name="codigo" autocomplete="one-time-code" autocapitalize="characters" maxlength="10" required></div>
         <div class="campo"><label for="p">Nueva contraseña</label><input id="p" name="password" type="password" autocomplete="new-password" required><small>Mínimo 8 caracteres, con letras y números.</small></div>
         <button class="btn ancho" type="submit">Guardar y entrar</button>
+        <p style="text-align:center;margin-top:1rem"><button class="enlace" type="button" id="reenviar" disabled></button></p>
       </form>
-      <div class="acceso-pie"><a href="#/entrar">Volver a entrar</a></div>`);
+      <div class="acceso-pie"><button class="enlace" type="button" id="ya-tengo" style="justify-self:center">Ya tengo un código</button><a href="#/entrar">Volver a entrar</a></div>`);
+    let reloj = 0;
+    alSalir(() => clearInterval(reloj));
+    const esCorreo = v => /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v.trim());
+    function pasoDos(texto) {
+      $('#f1').classList.add('oculto'); $('#ya-tengo').classList.add('oculto'); $('#f2').classList.remove('oculto');
+      $('#e2').value = $('#e').value.trim(); $('#aviso-codigo').textContent = texto; $('#c').focus();
+    }
+    async function pedir() {
+      await Servidor.pedirCodigo($('#e').value);
+      pasoDos(`Si ${$('#e').value.trim()} tiene una cuenta, el código llegará en un minuto. Revisa también la carpeta de spam. Vale 30 minutos.`);
+      let s = 60; const b = $('#reenviar'); clearInterval(reloj);
+      const pintar = () => { b.disabled = s > 0; b.textContent = s > 0 ? `Podrás pedir otro en ${s} s` : 'Enviar otro código'; if (s-- <= 0) clearInterval(reloj); };
+      pintar(); reloj = setInterval(pintar, 1000);
+    }
+    enviarFormulario($('#f1'), pedir);
+    $('#reenviar').onclick = () => pedir().catch(e => aviso(e.message, true));
+    $('#ya-tengo').onclick = () => {
+      if (!esCorreo($('#e').value)) { const er = $('#f1 .error-form'); er.textContent = 'Primero escribe el correo de tu cuenta.'; er.classList.remove('oculto'); $('#e').focus(); return; }
+      $('#reenviar').textContent = 'Enviar otro código'; $('#reenviar').disabled = false;
+      pasoDos('Escribe el código que recibiste por correo o en caja, y tu nueva contraseña.');
+    };
     enviarFormulario($('#f2'), async d => {
       const r = await api('auth/restablecer', d);
       App.sesiones.poner('cliente', r.token);
       aviso('Contraseña actualizada.');
-      location.hash = '#/inicio';
+      App.ir('#/inicio');
     });
   }
-
   // ======================= INICIO =======================
   function bloqueEstado() {
     const e = estado, m = e.membresia;

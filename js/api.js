@@ -30,5 +30,15 @@ const Servidor = (() => {
     if (r && r.error) throw new ErrorApi(r.error.codigo, r.error.mensaje, r.error.extra);
     return r;
   }
-  return { llamar, esLectura: ruta => LECTURA.test(ruta), ErrorApi };
+  // el código para la contraseña nueva lo envía por correo una función aparte
+  async function pedirCodigo(email) {
+    let r;
+    try {
+      r = await fetch(AJ_SERVIDOR.url + '/functions/v1/recuperar', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: AJ_SERVIDOR.clave }, body: JSON.stringify({ email }) });
+      if (!r.ok) throw 0;
+      r = await r.json();
+    } catch { throw new ErrorApi('red', 'No se pudo pedir el código. Revisa tu internet e intenta otra vez.'); }
+    if (r.error) throw new ErrorApi(r.error.codigo, r.error.mensaje);
+  }
+  return { llamar, pedirCodigo, esLectura: ruta => LECTURA.test(ruta), ErrorApi };
 })();

@@ -14,7 +14,7 @@ Son dos aplicaciones que comparten la misma base de datos en internet, así que 
 - **Cliente:** crea su cuenta, reserva su membresía, la paga en caja y desde entonces pide una bebida cada 24 horas mostrando su código.
 - **Caja:** en *Validar canje* escribe el código de 6 caracteres (o escanea el QR en Chrome para Android) y confirma.
 - **Administración:** registra pagos, clientes, planes, bebidas, frases y usuarios de caja.
-- **Contraseña olvidada:** administración genera un código en *Clientes → Olvidó su clave*. Vale 30 minutos y el cliente lo usa en *Olvidé mi contraseña*.
+- **Contraseña olvidada:** en *Olvidé mi contraseña* el cliente recibe un código por correo y crea una nueva. Si no le llega, administración genera uno en *Clientes → Olvidó su clave*.
 - Las membresías van del 1 de enero al 31 de diciembre. Se pagan solo en caja.
 
 ## Seguridad
@@ -38,6 +38,7 @@ js/personal.js        caja y administración
 js/qr.js              generador de códigos QR
 js/stir.js            animación de la taza
 database/01_base.sql  base de datos completa (Supabase / PostgreSQL)
+supabase/functions    envío del código por correo
 iniciar.ps1           abre la app en esta computadora para hacer pruebas
 ```
 
