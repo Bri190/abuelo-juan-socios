@@ -11,7 +11,7 @@ Son dos aplicaciones que comparten la misma base de datos en internet, así que 
 
 ## Cómo funciona
 
-- **Cliente:** crea su cuenta, reserva su membresía, la paga en caja y desde entonces pide una bebida al día mostrando su código. El beneficio se reinicia a las 00:00.
+- **Cliente:** crea su cuenta, reserva su membresía, la paga en caja y desde entonces pide una bebida al día mostrando su código. El café y la frase del día se reinician a las 00:00.
 - **Caja:** en *Validar canje* escribe el código de 6 caracteres (o escanea el QR en Chrome para Android) y confirma.
 - **Administración:** registra pagos, clientes, planes, bebidas, frases y usuarios de caja.
 - **Contraseña olvidada:** en *Olvidé mi contraseña* el cliente recibe un código por correo y crea una nueva. Si no le llega, administración genera uno en *Clientes → Olvidó su clave*.

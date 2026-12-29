@@ -256,7 +256,7 @@ const Cliente = (() => {
           <span class="etiqueta">Revuelve tu día</span>
           ${f && f.bloqueada
             ? `<blockquote>${esc(f.texto)}</blockquote><p class="nota">Nueva frase en <b data-cuenta="${f.proxima}">${App.cuenta(f.proxima - ahora())}</b></p>`
-            : `<h3 style="font-size:1.3rem">Tu frase de hoy está en el fondo de la taza</h3><p class="nota">Revuelve el café y descubre qué te dice el día. Una frase cada 24 horas.</p><a class="btn azul" href="#/revuelve" style="justify-self:start">Revolver mi café</a>`}
+            : `<h3 style="font-size:1.3rem">Tu frase de hoy está en el fondo de la taza</h3><p class="nota">Revuelve el café y descubre qué te dice el día. Una frase nueva cada día, desde las 00:00.</p><a class="btn azul" href="#/revuelve" style="justify-self:start">Revolver mi café</a>`}
         </section>
         <section class="frase-dia">
           <span class="etiqueta">Así funciona</span>
@@ -408,7 +408,7 @@ const Cliente = (() => {
   function vistaRevuelve() {
     const f = estado.frase, bloqueada = f && f.bloqueada;
     vista().innerHTML = `<h1>Revuelve tu día</h1>
-      <p class="nota" style="margin-top:.3rem">Revuelve el café y lee lo que aparece en el centro de la taza. Una frase cada 24 horas.</p>
+      <p class="nota" style="margin-top:.3rem">Revuelve el café y lee lo que aparece en el centro de la taza. Una frase nueva cada día, desde las 00:00.</p>
       <div class="revuelve seccion">
         <div class="escenario">
           <div class="taza-caja"><canvas id="taza" aria-hidden="true"></canvas><p class="frase-taza" id="frase-taza" aria-live="polite"></p></div>
