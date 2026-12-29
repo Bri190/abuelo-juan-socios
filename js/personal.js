@@ -34,7 +34,7 @@ const Personal = (() => {
   function marco(permitidas) {
     const movil = yo.rol === 'admin' ? ['resumen', 'clientes', 'validar', 'membresias'] : ['validar', 'hoy'];
     const enlace = (s, texto) => `<a href="#/personal/${s[0]}" data-s="${s[0]}">${trazo(s[4])}<span>${texto}</span></a>`;
-    raiz().innerHTML = `<div class="panel" data-quien="${esc(yo.id)}">
+    raiz().innerHTML = `<div class="panel" data-quien="${esc(yo.id + yo.rol + yo.nombre)}">
       <aside class="lateral">
         <div class="placa"><img src="${LOGO}" alt="Abuelo Juan"></div>
         <nav aria-label="Panel">${permitidas.map(s => enlace(s, s[1])).join('')}</nav>
@@ -72,7 +72,7 @@ const Personal = (() => {
     }
     const permitidas = SECCIONES.filter(s => s[2].includes(yo.rol));
     const actual = permitidas.find(s => s[0] === sub) || permitidas[0];
-    if (!$('.panel') || $('.panel').dataset.quien !== yo.id) marco(permitidas);
+    if (!$('.panel') || $('.panel').dataset.quien !== yo.id + yo.rol + yo.nombre) marco(permitidas);
     const enBarra = !!$(`.abajo [data-s="${actual[0]}"]`);
     $$('[data-s]').forEach(a => { const si = a.dataset.s === actual[0]; a.classList.toggle('activo', si); if (si) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if ($('#mas')) $('#mas').classList.toggle('activo', !enBarra);
