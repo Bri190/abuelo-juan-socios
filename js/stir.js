@@ -3,7 +3,7 @@
    deforma en espiral (más rápido en el centro que en los bordes) para formar
    el remolino. Uso: const t = Taza.crear(canvas); t.revolver(alTerminar); t.quieta() */
 const Taza = (() => {
-  const RES = 220;                       // resolución de la superficie del café
+  const RES = 170;                      // resolución de la superficie del café
 
   function ruido(semilla) {
     const p = new Uint8Array(512), r = mulberry(semilla);
@@ -94,11 +94,11 @@ const Taza = (() => {
       if (lado !== css * dpr) { lado = css * dpr; canvas.width = canvas.height = lado; }
     }
 
-    function dibujar() {
-      medir();
-      const W = lado, c = W / 2;
-      ctx.clearRect(0, 0, W, W);
-      const Rplato = W * .47, Rtaza = W * .345, Rcafe = W * .285;
+    // el plato y la taza se dibujan una sola vez y se reutilizan en cada cuadro
+    let vajilla = null;
+    function dibujarVajilla(W) {
+      vajilla = document.createElement('canvas'); vajilla.width = vajilla.height = W;
+      const ctx = vajilla.getContext('2d'), c = W / 2, Rplato = W * .47, Rtaza = W * .345;
       // sombra y plato
       ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = W * .06; ctx.shadowOffsetY = W * .025;
       ctx.beginPath(); ctx.arc(c, c, Rplato, 0, Math.PI * 2); ctx.fillStyle = '#efe6d8'; ctx.fill(); ctx.restore();
@@ -119,6 +119,15 @@ const Taza = (() => {
       g = ctx.createRadialGradient(c - Rtaza * .4, c - Rtaza * .4, 0, c, c, Rtaza);
       g.addColorStop(0, '#ffffff'); g.addColorStop(.85, '#f1ebe2'); g.addColorStop(1, '#d9cfc0');
       ctx.beginPath(); ctx.arc(c, c, Rtaza, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+    }
+
+    function dibujar() {
+      medir();
+      const W = lado, c = W / 2, Rcafe = W * .285;
+      let g;
+      if (!vajilla || vajilla.width !== canvas.width) dibujarVajilla(canvas.width);
+      ctx.clearRect(0, 0, W, W);
+      ctx.drawImage(vajilla, 0, 0);
       // café
       pintarSuperficie();
       ctx.save(); ctx.beginPath(); ctx.arc(c, c, Rcafe, 0, Math.PI * 2); ctx.clip();
@@ -154,37 +163,30 @@ const Taza = (() => {
       cancelAnimationFrame(raf);
       const reducido = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const DUR = reducido ? 1200 : 5200, ini = performance.now();
-      let avisado = false, angCuchara = -Math.PI / 2;
+      let avisado = false, angCuchara = -Math.PI / 2, previo = ini;
       const paso = ahora => {
+        const ritmo = Math.min(4, Math.max(0, ahora - previo) / 16.7); previo = ahora;   // misma velocidad en teléfonos lentos
         const t = Math.min(1, (ahora - ini) / DUR), s = t * DUR / 1000;   // segundos
         // velocidad del líquido: sube, se mantiene y se frena
         let vel;
         if (s < 1.4) vel = s / 1.4; else if (s < 2.8) vel = 1; else vel = Math.max(0, 1 - (s - 2.8) / 2.4);
         vel = reducido ? .3 * (1 - t) : vel;
-        fase += vel * 0.075;
+        fase += vel * 0.075 * ritmo;
         profundidad = Math.min(1, vel * 1.1) * .9;
         if (s < 3.1 && !reducido) {
-          angCuchara += .05 + vel * .11;
+          angCuchara += (.05 + vel * .11) * ritmo;
           const entrada = s < .45 ? s / .45 : (s > 2.6 ? Math.max(0, 1 - (s - 2.6) / .5) : 1);
           cuchara = { angulo: angCuchara, entrada };
         } else cuchara = null;
         dibujar();
         if (!avisado && (s > 3 || reducido && t > .3)) { avisado = true; alCalmar && alCalmar(); }
         if (t < 1) raf = requestAnimationFrame(paso);
-        else { profundidad = 0; cuchara = null; dibujar(); alTerminar && alTerminar(); deriva(); }
+        else { profundidad = 0; cuchara = null; dibujar(); alTerminar && alTerminar(); }   // al terminar queda quieta: no gasta batería
       };
       raf = requestAnimationFrame(paso);
     }
 
-    // movimiento residual muy lento, como un café recién servido
-    function deriva() {
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      let ult = performance.now();
-      const paso = ahora => { fase += (ahora - ult) * 0.000012; ult = ahora; dibujar(); raf = requestAnimationFrame(paso); };
-      raf = requestAnimationFrame(paso);
-    }
-
-    function quieta(conDeriva) { cancelAnimationFrame(raf); fase = conDeriva ? 9.5 : 0.6; profundidad = 0; cuchara = null; dibujar(); if (conDeriva) deriva(); }
+    function quieta(yaRevuelta) { cancelAnimationFrame(raf); fase = yaRevuelta ? 9.5 : 0.6; profundidad = 0; cuchara = null; dibujar(); }
     function detener() { cancelAnimationFrame(raf); }
     quieta();
     return { revolver, quieta, detener, redibujar: dibujar };

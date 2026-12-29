@@ -1,0 +1,15 @@
+{
+  "id": "./index.html",
+  "name": "Abuelo Juan · Un café al día",
+  "short_name": "Abuelo Juan",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F6F0E6",
+  "theme_color": "#0E283D",
+  "lang": "es",
+  "icons": [
+    { "src": "assets/icono-cliente-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "assets/icono-cliente-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

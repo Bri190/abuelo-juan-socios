@@ -1,0 +1,15 @@
+{
+  "id": "./personal.html",
+  "name": "Abuelo Juan · Panel del personal",
+  "short_name": "AJ Personal",
+  "start_url": "./personal.html",
+  "scope": "./personal.html",
+  "display": "standalone",
+  "background_color": "#0E283D",
+  "theme_color": "#0E283D",
+  "lang": "es",
+  "icons": [
+    { "src": "assets/icono-personal-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "assets/icono-personal-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

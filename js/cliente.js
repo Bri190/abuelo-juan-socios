@@ -26,24 +26,33 @@ const Cliente = (() => {
     if (!App.sesiones.cliente()) { location.hash = '#/entrar'; return; }
     const vistas = { inicio: vistaInicio, cafe: vistaCafe, revuelve: vistaRevuelve, historial: vistaHistorial, perfil: vistaPerfil, membresia: vistaMembresia };
     const vista = vistas[seccion] || vistaInicio;
-    try { estado = await api('cliente/estado'); } catch (e) { return; }
+    // si los datos siguen al día se dibuja al instante; si no, se piden primero
+    const turno = ++vez, dueno = App.sesiones.cliente();
+    if (!estado || estado.dueno !== dueno || App.sucio) {
+      if (!$('.cliente')) raiz().innerHTML = '<div class="espera" style="min-height:80vh;align-content:center"><div class="girador"></div></div>';
+      try { await traerEstado(); }
+      catch (e) { if (e.codigo === 'red' && turno === vez) App.sinConexion(e.message); return; }
+      if (turno !== vez) return;          // la persona ya pasó a otra pantalla
+    }
     marco(seccion in vistas ? seccion : 'inicio');
-    await vista(sub);
-    // si otra pestaña (p. ej. la caja) cambia algo, refrescamos
-    const alCambiar = ev => { if (ev.key === 'abuelojuan_db_v2' && !document.hidden) refrescarSuave(); };
-    window.addEventListener('storage', alCambiar);
-    alSalir(() => window.removeEventListener('storage', alCambiar));
+    try { await vista(sub); } catch (e) { if (e.codigo === 'red') aviso(e.message, true); else if (e.codigo !== 'sin_sesion') throw e; }
+  }
+  let vez = 0;
+  async function traerEstado() {
+    const dueno = App.sesiones.cliente(), nuevo = await api('cliente/estado');
+    estado = nuevo; estado.dueno = dueno; App.sucio = false;
   }
 
-  let refrescando = false;
-  async function refrescarSuave() {
-    if (refrescando) return; refrescando = true;
-    try {
-      const nuevo = await api('cliente/estado');
-      const firma = e => JSON.stringify([e.beneficio, e.membresia && e.membresia.estado, e.solicitud && e.solicitud.estado, e.frase && e.frase.fecha, e.pendiente && e.pendiente.estado]);
-      if (firma(nuevo) !== firma(estado)) App.navegar();
-    } catch {} finally { refrescando = false; }
-  }
+  // Cada pocos segundos pregunta si algo cambió desde otro aparato o desde caja
+  App.vigilar(6000, async () => {
+    if (!estado || $('#tarjeta')) return;          // la pantalla del QR tiene su propia vigilancia
+    const { pulso } = await api('cliente/pulso');
+    if (pulso === estado.pulso) return;
+    const firma = e => JSON.stringify([e.beneficio, e.membresia, e.pendiente, e.siguiente, e.solicitud, e.frase && e.frase.fecha, e.cliente]);
+    const antes = firma(estado);
+    await traerEstado();
+    if (firma(estado) !== antes && !App.enUso() && !document.querySelector('#revolver[data-girando]')) App.navegar();
+  });
 
   function marco(activa) {
     const c = estado.cliente;
@@ -91,7 +100,6 @@ const Cliente = (() => {
       <div class="acceso-pie">
         <a href="#/recuperar">Olvidé mi contraseña</a>
         <span>¿Primera vez? <a href="#/registro"><b>Crea tu cuenta</b></a></span>
-        <a href="#/personal" class="nota">Acceso del personal</a>
       </div>`);
     enviarFormulario($('#f'), async d => {
       const r = await api('auth/login', d, 'cliente');
@@ -133,34 +141,17 @@ const Cliente = (() => {
   function vistaRecuperar() {
     pantallaAcceso(`
       <h1>Recupera tu acceso</h1>
-      <p class="nota">Te enviaremos un código de 6 dígitos a tu correo.</p>
-      <form id="f1" novalidate>
+      <p class="nota">Acércate a caja con tu cédula y pide un código de acceso. Vale 30 minutos. Escríbelo aquí y crea tu nueva contraseña.</p>
+      <form id="f2" novalidate>
         <div class="error-form oculto" role="alert"></div>
-        <div class="campo"><label for="e">Correo electrónico</label><input id="e" name="email" type="email" required></div>
-        <button class="btn ancho" type="submit">Enviar código</button>
-      </form>
-      <form id="f2" class="oculto" novalidate>
-        <div class="error-form oculto" role="alert"></div>
-        <div class="campo"><label for="c">Código recibido</label><input id="c" name="codigo" inputmode="numeric" maxlength="6" required></div>
+        <div class="campo"><label for="e">Correo electrónico</label><input id="e" name="email" type="email" autocomplete="username" required></div>
+        <div class="campo"><label for="c">Código que te dieron en caja</label><input id="c" name="codigo" autocomplete="one-time-code" autocapitalize="characters" maxlength="10" required></div>
         <div class="campo"><label for="p">Nueva contraseña</label><input id="p" name="password" type="password" autocomplete="new-password" required><small>Mínimo 8 caracteres, con letras y números.</small></div>
         <button class="btn ancho" type="submit">Guardar y entrar</button>
       </form>
-      <div id="bandeja"></div>
       <div class="acceso-pie"><a href="#/entrar">Volver a entrar</a></div>`);
-    let email = '';
-    enviarFormulario($('#f1'), async d => {
-      const r = await api('auth/recuperar', d, 'cliente');
-      email = d.email.trim().toLowerCase();
-      aviso(r.mensaje);
-      $('#f1').classList.add('oculto'); $('#f2').classList.remove('oculto');
-      const { correos } = await api('sim/correos', {}, 'cliente');
-      const ultimo = correos.find(c => c.para === email);
-      $('#bandeja').innerHTML = `<div class="bandeja"><span class="simulado">Correo simulado</span>
-        ${ultimo ? `<p style="margin-top:.5rem"><b>${esc(ultimo.asunto)}</b></p><p>${esc(ultimo.cuerpo)}</p>` : '<p style="margin-top:.5rem">No llegó ningún correo: esa dirección no está registrada.</p>'}
-        <p class="nota" style="margin-top:.4rem">En producción este mensaje llega al correo del cliente.</p></div>`;
-    });
     enviarFormulario($('#f2'), async d => {
-      const r = await api('auth/restablecer', { ...d, email }, 'cliente');
+      const r = await api('auth/restablecer', d);
       App.sesiones.poner('cliente', r.token);
       aviso('Contraseña actualizada.');
       location.hash = '#/inicio';
@@ -223,7 +214,7 @@ const Cliente = (() => {
           <span class="etiqueta">Así funciona</span>
           <ol class="nota" style="margin:0;padding-left:1.1rem;display:grid;gap:.4rem">
             <li>Elige tu bebida en <b>Mi café</b>.</li>
-            <li>Muestra tu código en vivo al barista. Se renueva cada 30 segundos.</li>
+            <li>Muestra tu código en vivo al barista. Se renueva cada minuto.</li>
             <li>Disfruta. Tu siguiente bebida se habilita 24 horas después del canje.</li>
           </ol>
         </section>
@@ -290,7 +281,7 @@ const Cliente = (() => {
         </div>`;
       $('#confirmar').onclick = async ev => {
         ev.target.disabled = true;
-        try { await api('cliente/canje/solicitar', { bebidaId: sel.id }); location.hash = '#/cafe'; App.navegar(); }
+        try { await api('cliente/canje/solicitar', { bebidaId: sel.id }); App.ir('#/cafe'); }
         catch (er) { aviso(er.message, true); ev.target.disabled = false; }
       };
       return;
@@ -310,10 +301,10 @@ const Cliente = (() => {
           <div class="cab"><img src="${img(s.bebida.foto, 120)}" alt=""><div><span class="etiqueta">Tu bebida de hoy</span><h3>${esc(s.bebida.nombre)}</h3></div></div>
           <div id="qr-zona" style="display:grid;justify-items:center;gap:10px;width:100%"><div class="girador"></div></div>
         </div>
-        <p class="nota" style="max-width:40ch;text-align:center">Muestra esta pantalla al barista. El código cambia cada 30 segundos y solo sirve una vez, así que una captura de pantalla no funciona.</p>
+        <p class="nota" style="max-width:40ch;text-align:center">Muestra esta pantalla al barista. El código cambia cada minuto y solo sirve una vez, así que una captura de pantalla no funciona.</p>
         <button class="enlace" id="cancelar">Cambiar de bebida</button>
       </div>`;
-    let renovarEn = 0, vivo = true, wake = null;
+    let renovarEn = 0, vivo = true, wake = null, mirando = false;
     const zona = $('#qr-zona');
     async function emitir() {
       try {
@@ -326,11 +317,12 @@ const Cliente = (() => {
           <div class="renovacion" aria-hidden="true"><i id="barra" style="width:100%"></i></div>
           <span class="nota" id="renueva"></span>`;
         QR.dibujar($('#qr'), r.token, { tamano: Math.min(240, window.innerWidth - 120) });
-        $('#qr').dataset.token = r.token;   // usado por la caja de prueba en el mismo equipo
-        renovarEn = ahora() + 30000;
-      } catch (e) { if (vivo) aviso(e.message, true); }
+        $('#cancelar').classList.remove('oculto');
+        renovarEn = ahora() + 60000;            // el servidor lo acepta 90 s: hay margen para escribirlo a mano
+      } catch (e) { if (vivo && e.codigo === 'red') renovarEn = ahora() + 4000; else if (vivo && e.codigo === 'sin_solicitud') { vivo = false; App.sucio = true; App.navegar(); } }
     }
     function mostrarEscaneada() {
+      renovarEn = ahora() + 15000;              // si la caja no termina, vuelve a mostrar un código
       zona.innerHTML = `<div class="espera"><div class="girador"></div><h3>El barista está confirmando tu canje</h3><p class="nota">No cierres esta pantalla.</p></div>`;
       $('#cancelar').classList.add('oculto');
     }
@@ -338,21 +330,25 @@ const Cliente = (() => {
     const reloj = setInterval(async () => {
       const falta = renovarEn - ahora();
       const barra = $('#barra'), txt = $('#renueva');
-      if (barra) { barra.style.width = Math.max(0, falta / 300) + '%'; txt.textContent = `Se renueva en ${Math.max(0, Math.ceil(falta / 1000))} s`; }
+      if (barra) { barra.style.width = Math.max(0, falta / 600) + '%'; txt.textContent = `Se renueva en ${Math.max(0, Math.ceil(falta / 1000))} s`; }
       if (renovarEn && falta <= 0) { renovarEn = 0; emitir(); }
     }, 1000);
     // consultar el estado: ¿ya lo escanearon o confirmaron?
     const sondeo = setInterval(async () => {
       try {
-        const n = await api('cliente/estado');
+        if (mirando || document.hidden) return;
+        mirando = true;
+        const { pulso } = await api('cliente/pulso');
+        if (!vivo || pulso === estado.pulso) return;
+        await traerEstado();
         if (!vivo) return;
-        if (!n.solicitud) { estado = n; vivo = false; App.navegar(); }
-        else if (n.solicitud.estado === 'escaneada' && !$('.espera')) { renovarEn = 0; mostrarEscaneada(); }
-        else if (n.solicitud.estado === 'pendiente' && $('.espera')) { emitir(); $('#cancelar').classList.remove('oculto'); }
-      } catch {}
-    }, 1500);
+        if (!estado.solicitud) { vivo = false; App.navegar(); }
+        else if (estado.solicitud.estado === 'escaneada' && !$('.espera')) mostrarEscaneada();
+        else if (estado.solicitud.estado === 'pendiente' && $('.espera')) emitir();
+      } catch {} finally { mirando = false; }
+    }, 2000);
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => wake = w).catch(() => {});
-    $('#cancelar').onclick = async () => { vivo = false; await api('cliente/canje/cancelar'); location.hash = '#/cafe'; App.navegar(); };
+    $('#cancelar').onclick = async () => { try { await api('cliente/canje/cancelar'); vivo = false; App.ir('#/cafe'); } catch (e) { aviso(e.message, true); } };
     alSalir(() => { vivo = false; clearInterval(reloj); clearInterval(sondeo); if (wake) wake.release(); });
   }
 
@@ -387,18 +383,18 @@ const Cliente = (() => {
       ev.target.disabled = true;
       let r;
       try { r = await api('cliente/frase/revelar'); }
-      catch (e) { aviso(e.message, true); if (e.extra && e.extra.frase) { estado.frase = e.extra.frase; App.navegar(); } return; }
+      catch (e) { aviso(e.message, true); ev.target.disabled = false; if (e.extra && e.extra.frase) { App.sucio = true; App.navegar(); } return; }
       estado.frase = r.frase;
-      ev.target.textContent = 'Revolviendo…';
+      ev.target.textContent = 'Revolviendo…'; ev.target.dataset.girando = '1';
       $('#frase-taza').textContent = r.frase.texto;
-      taza.revolver(() => { ev.target.textContent = 'Ya revolviste tu café de hoy'; panelFrase(r.frase); }, () => $('#frase-taza').classList.add('visible'));
+      taza.revolver(() => { delete ev.target.dataset.girando; ev.target.textContent = 'Ya revolviste tu café de hoy'; panelFrase(r.frase); }, () => $('#frase-taza').classList.add('visible'));
     };
   }
 
   function panelFrase(f) {
     $('#panel').innerHTML = `<span class="etiqueta">Tu frase de hoy</span>
       <blockquote>${esc(f.texto)}</blockquote>
-      <div class="temporizador">${aro({ fin: f.proxima, clase: 'en-claro', sub: '' }).replace('class="aro', 'style="width:64px;height:64px" class="aro')}<div><span class="nota">Nueva frase en</span><br><b data-cuenta="${f.proxima}">${App.cuenta(f.proxima - ahora())}</b></div></div>
+      <div class="temporizador"><div><span class="nota">Nueva frase en</span><br><b data-cuenta="${f.proxima}">${App.cuenta(f.proxima - ahora())}</b></div></div>
       <div class="acciones"><button class="btn" id="compartir">Compartir</button><button class="btn claro" id="guardar">Guardar tarjeta</button></div>
       <div class="acciones" style="font-size:.9rem">
         <a target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('“' + f.texto + '” · Revuelve tu día con Abuelo Juan ☕')}">WhatsApp</a>
@@ -649,7 +645,8 @@ const Cliente = (() => {
   function vistaMembresia() {
     const e = estado, t = new Date(ahora()), anio = t.getFullYear();
     const puedeSiguiente = t.getMonth() >= 10;
-    const anioPorDefecto = e.membresia && puedeSiguiente ? anio + 1 : anio;
+    // en diciembre se propone el próximo año: el actual ya casi termina
+    const anioPorDefecto = puedeSiguiente && (e.membresia || t.getMonth() === 11) ? anio + 1 : anio;
     const pend = e.pendiente;
     vista().innerHTML = `<h1>Membresías ${anioPorDefecto}</h1>
       <p class="nota" style="margin-top:.3rem;max-width:62ch">Todas las membresías van del 1 de enero al 31 de diciembre, sin importar cuándo las compres. Al terminar el año caducan y se renuevan para el siguiente.</p>
@@ -713,15 +710,17 @@ const Cliente = (() => {
           <div class="campo"><label for="pn">Nueva contraseña</label><input id="pn" name="nueva" type="password" autocomplete="new-password"><small>Mínimo 8 caracteres, con letras y números.</small></div>
           <button class="btn azul chico" type="submit">Actualizar</button></form>
       </section>
+      <div id="instalar"></div>
       <p class="seccion"><button class="btn linea" id="salir">Cerrar sesión</button></p>
-      <p class="nota" style="margin:20px 0">Por seguridad, tu cuenta solo puede estar abierta en un teléfono a la vez. Si entras desde otro, aquí se cierra.</p>`;
+      <p class="nota" style="margin:20px 0">Puedes abrir tu cuenta en varios aparatos y verás lo mismo en todos. Si cambias tu contraseña, se cierra en los demás.</p>`;
     $('#foto').onchange = async ev => {
       const f = ev.target.files[0]; if (!f) return;
       try { await api('cliente/perfil', { foto: await App.fotoCuadrada(f) }); aviso('Foto actualizada.'); App.navegar(); } catch (e) { aviso(e.message, true); }
     };
-    enviarFormulario($('#ftel'), async d => { await api('cliente/perfil', d); aviso('Teléfono guardado.'); });
+    enviarFormulario($('#ftel'), async d => { await api('cliente/perfil', d); document.activeElement.blur(); aviso('Teléfono guardado.'); });
     enviarFormulario($('#fpass'), async d => { await api('cliente/perfil', d); aviso('Contraseña actualizada.'); $('#fpass').reset(); });
-    $('#salir').onclick = async () => { await api('auth/salir', {}, 'cliente'); App.sesiones.poner('cliente', null); location.hash = '#/entrar'; };
+    $('#salir').onclick = async () => { try { await api('auth/salir'); } catch {} App.sesiones.poner('cliente', null); estado = null; App.ir('#/entrar'); };
+    App.instalacion($('#instalar'));
   }
 
   return { mostrar, tarjetaFrase };

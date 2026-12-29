@@ -1,8 +1,15 @@
 /* Panel del personal: validación de canjes (trabajador) y administración (admin). */
 const Personal = (() => {
-  const { $, $$, esc, api, aviso, fecha, hora, fechaHora, dinero, iniciales, dialogo, enviarFormulario, alSalir, LOGO, DIA } = App;
+  const { $, $$, esc, aviso, fecha, hora, fechaHora, dinero, iniciales, dialogo, enviarFormulario, alSalir, LOGO, DIA } = App;
   const raiz = () => $('#app');
-  let yo = null;
+  let yo = null, yoToken = null, pulso = null, vistaActual = null, vez = 0;
+  // si la persona ya cambió de sección, la respuesta que llega tarde se descarta
+  async function api(ruta, datos) {
+    const v = vez, r = await App.api(ruta, datos);
+    if (v !== vez && Servidor.esLectura(ruta)) throw Object.assign(new Error('vista anterior'), { codigo: 'viejo' });
+    return r;
+  }
+  const callados = ['sin_sesion', 'viejo'];
 
   const SECCIONES = [
     ['resumen', 'Resumen', ['admin']],
@@ -18,8 +25,14 @@ const Personal = (() => {
   ];
 
   async function mostrar(sub) {
-    if (!App.sesiones.personal()) return vistaLogin();
-    try { yo = (await api('personal/yo')).personal; } catch { return; }
+    const turno = ++vez, token = App.sesiones.personal();
+    if (!token) return vistaLogin();
+    if (!yo || yoToken !== token) {
+      if (!$('.panel')) raiz().innerHTML = '<div class="espera" style="min-height:80vh;align-content:center"><div class="girador"></div></div>';
+      try { const r = await App.api('personal/yo'); yo = r.personal; pulso = r.pulso; yoToken = token; }
+      catch (e) { if (e.codigo === 'red' && turno === vez) App.sinConexion(e.message); return; }
+      if (turno !== vez) return;
+    }
     const permitidas = SECCIONES.filter(s => s[2].includes(yo.rol));
     const actual = permitidas.find(s => s[0] === sub) || permitidas[0];
     raiz().innerHTML = `<div class="panel">
@@ -32,26 +45,39 @@ const Personal = (() => {
     </div>`;
     $('#salir').onclick = salir;
     const vistas = { resumen, validar, hoy, clientes, membresias, catalogo, canjes, frases, equipo, registro };
-    try { await vistas[actual[0]](); } catch (e) { if (e.codigo !== 'sin_sesion') aviso(e.message, true); }
+    vistaActual = actual[0] === 'validar' ? null : vistas[actual[0]];   // la validación en curso nunca se redibuja sola
+    pv().innerHTML = '<div class="espera"><div class="girador"></div></div>';
+    try { await vistas[actual[0]](); }
+    catch (e) { if (!callados.includes(e.codigo)) { pv().innerHTML = `<div class="caja"><p>${esc(e.message)}</p><button class="btn azul chico" style="margin-top:12px" onclick="App.navegar()">Reintentar</button></div>`; } }
   }
+  // lo que pasa en otra caja o en el teléfono de un cliente aparece aquí en segundos
+  App.vigilar(4000, async () => {
+    if (!yo || !vistaActual || App.enUso()) return;
+    const r = await App.api('personal/pulso');
+    if (r.pulso === pulso || App.enUso()) return;
+    pulso = r.pulso;
+    await vistaActual();
+  });
   const pv = () => $('#pv');
   const cabecera = (titulo, nota = '', extra = '') => `<header><div><h1>${titulo}</h1>${nota ? `<p class="nota">${nota}</p>` : ''}</div>${extra}<button class="btn linea chico salir-movil" onclick="Personal.salir()">Salir</button></header>`;
-  async function salir() { await api('auth/salir', {}, 'personal'); App.sesiones.poner('personal', null); location.hash = '#/personal'; App.navegar(); }
+  async function salir() { try { await App.api('auth/salir'); } catch {} App.sesiones.poner('personal', null); yo = null; vistaActual = null; App.ir('#/personal'); }
 
   async function vistaLogin() {
     // si todavía no existe ningún administrador, se pide crearlo (no hay contraseñas de fábrica)
-    let hayAdmin = true;
-    try { hayAdmin = (await api('personal/estado-inicial', {}, 'personal')).hayAdmin; } catch {}
+    yo = null; vistaActual = null;
+    let hayAdmin;
+    try { hayAdmin = (await api('personal/estado-inicial')).hayAdmin; }
+    catch (e) { if (e.codigo === 'red') App.sinConexion(e.message); return; }
     const marco = html => raiz().innerHTML = `<div class="acceso">
       <aside class="acceso-foto" style="background-image:url('assets/fotos/pasado.jpg')">
         <blockquote>Panel del personal</blockquote><p>Validación de canjes en caja y administración del programa de socios.</p></aside>
-      <section class="acceso-form"><img class="acceso-logo" src="${LOGO}" alt="Abuelo Juan">${html}
-        <div class="acceso-pie"><a href="#/entrar">Soy cliente</a></div></section></div>`;
-    const entrar = r => { App.sesiones.poner('personal', r.token); location.hash = '#/personal/' + (r.rol === 'admin' ? 'resumen' : 'validar'); App.navegar(); };
+      <section class="acceso-form"><img class="acceso-logo" src="${LOGO}" alt="Abuelo Juan">${html}</section></div>`;
+    const entrar = r => { App.sesiones.poner('personal', r.token); App.ir('#/personal/' + (r.rol === 'admin' ? 'resumen' : 'validar')); };
     if (!hayAdmin) {
       marco(`<h1>Configura el panel</h1>
-        <p class="nota">Es la primera vez que se abre el panel en este dispositivo. Crea la cuenta de administración con una contraseña que solo tú conozcas.</p>
+        <p class="nota">Se hace una sola vez y sirve para todos los aparatos. Crea la cuenta de administración con una contraseña que solo tú conozcas.</p>
         <form id="f" novalidate><div class="error-form oculto" role="alert"></div>
+          <div class="campo"><label for="ci">Código de instalación</label><input id="ci" name="codigo" autocomplete="off" autocapitalize="characters"><small>Te lo entregaron junto con la app. Solo vale una vez.</small></div>
           <div class="campo"><label for="n">Tu nombre</label><input id="n" name="nombre" autocomplete="name"></div>
           <div class="campo"><label for="u">Usuario</label><input id="u" name="usuario" autocomplete="username" autocapitalize="none"><small>De 3 a 20 letras o números, sin espacios.</small></div>
           <div class="campo"><label for="p">Contraseña</label><input id="p" name="password" type="password" autocomplete="new-password"><small>Mínimo 8 caracteres, con letras y números.</small></div>
@@ -82,7 +108,7 @@ const Personal = (() => {
             <div class="acciones"><button class="btn azul" type="submit">Verificar</button>${'BarcodeDetector' in window && navigator.mediaDevices ? '<button class="btn claro" type="button" id="cam">Escanear con cámara</button>' : ''}</div>
           </form>
           <p class="nota" id="cam-nota" style="margin-top:12px"></p>
-          <p class="nota" style="margin-top:12px">Si el código no aparece en vivo (con la banda en movimiento y la hora corriendo), puede ser una captura de pantalla. El sistema la rechaza porque cada código vence en segundos.</p>
+          <p class="nota" style="margin-top:12px">Si el código no aparece en vivo (con la banda en movimiento y la hora corriendo), puede ser una captura de pantalla. El sistema la rechaza porque cada código vence en minuto y medio.</p>
         </section>
         <section id="resultado" aria-live="polite"><div class="caja"><p class="nota">Aquí verás los datos del cliente para confirmar o rechazar el canje.</p></div></section>
       </div>`;
@@ -188,7 +214,7 @@ const Personal = (() => {
         <div class="caja kpi"><b>${r.pendientes}</b><span>membresías por cobrar</span><small><a href="#/personal/membresias">Registrar pagos</a></small></div>
       </div>
       <div class="rejilla-admin">
-        <section class="caja"><h3>Canjes por día · últimos 14 días</h3><p class="nota" style="margin-bottom:10px">Pasa el cursor sobre una barra para ver el detalle por bebida.</p>
+        <section class="caja"><h3>Canjes por día · últimos 14 días</h3><p class="nota" style="margin-bottom:10px">Toca o pasa el cursor sobre una barra para ver el detalle por bebida.</p>
           <div class="grafico" id="graf"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Canjes por día en los últimos 14 días">${guias}${barras}</svg></div>
           <details style="margin-top:10px"><summary class="nota">Ver como tabla</summary><table><thead><tr><th>Día</th><th>Canjes</th></tr></thead><tbody>${r.dias.map(d => `<tr><td>${fecha(d.dia, { weekday: 'short', day: 'numeric', month: 'short' })}</td><td>${d.total}</td></tr>`).join('')}</tbody></table></details>
         </section>
@@ -211,15 +237,17 @@ const Personal = (() => {
   }
 
   // ======================= CLIENTES =======================
-  async function clientes(q = '') {
-    const { clientes: lista } = await api('admin/clientes', { q });
-    pv().innerHTML = `${cabecera('Clientes', `${lista.length} ${q ? 'resultados' : 'registrados'}`, '<button class="btn azul chico" id="nuevo">Registrar cliente</button>')}
-      <div class="herramientas"><input id="q" type="search" placeholder="Buscar por nombre, correo o cédula" value="${esc(q)}" style="min-width:280px"></div>
-      <div class="caja tabla-env"><table><thead><tr><th>Cliente</th><th>Identificación</th><th>Contacto</th><th>Membresía ${new Date(App.ahora()).getFullYear()}</th><th>Canjes</th><th>Estado</th><th></th></tr></thead><tbody>
+  let ultimaBusqueda = '';
+  async function clientes(q = ultimaBusqueda) {
+    ultimaBusqueda = q;
+    const { clientes: lista, total } = await api('admin/clientes', { q });
+    pv().innerHTML = `${cabecera('Clientes', `${q ? lista.length + ' resultados' : total + ' registrados'}`, '<button class="btn azul chico" id="nuevo">Registrar cliente</button>')}
+      <div class="herramientas"><input id="q" type="search" placeholder="Buscar por nombre, correo o cédula" value="${esc(q)}" style="width:min(100%,320px)"></div>
+      <div class="caja tabla-env"><table><thead><tr><th>Cliente</th><th>Identificación</th><th>Contacto</th><th>Membresía</th><th>Canjes</th><th>Estado</th><th></th></tr></thead><tbody>
       ${lista.map(c => `<tr><td><b>${esc(c.nombres)} ${esc(c.apellidos)}</b></td><td>${esc(c.identificacion)}</td><td>${esc(c.email)}<br><span class="nota">${esc(c.telefono)}</span></td>
-        <td>${c.membresia ? `${esc(c.membresia.plan)} · <span class="estado ${c.membresia.estado === 'activa' ? 'ok' : 'pend'}">${c.membresia.estado}</span>` : '<span class="nota">—</span>'}</td>
+        <td>${c.membresia ? `${esc(c.membresia.plan)} ${c.membresia.anio} <span class="estado ${c.membresia.estado === 'activa' ? 'ok' : 'pend'}">${c.membresia.estado}</span>` : '<span class="nota">—</span>'}</td>
         <td>${c.canjes}</td><td><span class="estado ${c.estado === 'activo' ? 'ok' : 'no'}">${c.estado}</span></td>
-        <td><button class="btn claro chico" data-editar="${c.id}">Editar</button></td></tr>`).join('')}</tbody></table></div>`;
+        <td><button class="btn claro chico" data-editar="${c.id}">Editar</button> <button class="btn linea chico" data-clave="${c.id}">Olvidó su clave</button></td></tr>`).join('')}</tbody></table></div>`;
     let t; $('#q').oninput = ev => { clearTimeout(t); t = setTimeout(() => clientes(ev.target.value).then(() => { const i = $('#q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }), 300); };
     $('#nuevo').onclick = () => dialogo(`<h2>Registrar cliente</h2>
       <div class="fila-campos"><div class="campo"><label>Nombres</label><input name="nombres"></div><div class="campo"><label>Apellidos</label><input name="apellidos"></div></div>
@@ -236,11 +264,24 @@ const Personal = (() => {
         <div class="campo"><label>Teléfono</label><input name="telefono" value="${esc(c.telefono)}"></div>
         <div class="campo"><label>Estado de la cuenta</label><select name="estado"><option value="activo" ${c.estado === 'activo' ? 'selected' : ''}>Activa</option><option value="suspendido" ${c.estado === 'suspendido' ? 'selected' : ''}>Suspendida (no puede entrar ni canjear)</option></select></div>
         <p class="nota">Identificación: ${esc(c.identificacion)} (no se puede cambiar: ata la membresía a la persona).</p>`,
-        async d => { await api('admin/cliente/guardar', { id: c.id, ...d }); aviso('Cambios guardados.'); clientes($('#q') ? $('#q').value : ''); });
+        async d => { await api('admin/cliente/guardar', { id: c.id, ...d }); aviso('Cambios guardados.'); clientes(); });
+    });
+    $$('[data-clave]').forEach(b => b.onclick = async () => {
+      const c = lista.find(x => x.id === b.dataset.clave);
+      const d = dialogo(`<h2>Código de acceso</h2><p>Revisa la cédula de <b>${esc(c.nombres)} ${esc(c.apellidos)}</b> (${esc(c.identificacion)}) antes de continuar.</p>
+        <p class="nota" style="margin:10px 0">El código vale 30 minutos. En su teléfono, el cliente toca “Olvidé mi contraseña”, escribe su correo, este código y su nueva contraseña.</p>
+        <p class="codigo-manual" id="cod" style="text-align:center;min-height:2.4rem"></p>`,
+        async () => {
+          if ($('#cod', d).textContent) return;
+          $('#cod', d).textContent = (await api('admin/cliente/codigo', { id: c.id })).codigo;
+          $('.acciones .azul', d).textContent = 'Listo';
+          return false;                       // deja el cuadro abierto para leer el código
+        }, 'Generar código');
     });
   }
 
   // ======================= MEMBRESÍAS Y PAGOS =======================
+  let filtroMs = '';
   async function membresias() {
     const [{ membresias: ms, pagos }, cat, { clientes: cls }] = await Promise.all([api('admin/membresias'), api('admin/catalogo'), api('admin/clientes', {})]);
     const anio = new Date(App.ahora()).getFullYear();
@@ -251,13 +292,14 @@ const Personal = (() => {
       <h2 style="margin:28px 0 12px">Últimos pagos</h2>
       <div class="caja tabla-env"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Monto</th><th>Método</th><th>Referencia</th><th>Registró</th></tr></thead><tbody>
       ${pagos.map(p => `<tr><td>${fechaHora(p.fecha)}</td><td>${esc(p.cliente)}</td><td>${dinero(p.monto)}</td><td>${esc(p.metodo)}</td><td>${esc(p.referencia || '—')}</td><td>${esc(p.registradoPor || '—')}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#filtro').value = filtroMs;
     const pintar = () => {
-      const f = $('#filtro').value;
+      const f = filtroMs = $('#filtro').value;
       $('#tb').innerHTML = ms.filter(m => !f || m.estado === f).map(m => `<tr><td><b>${esc(m.cliente)}</b><br><span class="nota">${esc(m.email)}</span></td>
         <td>${esc((cat.planes.find(p => p.id === m.plan) || {}).nombre || m.plan)}</td><td>${m.anio}${m.anio < anio ? ' <span class="nota">(caducada)</span>' : ''}</td>
         <td><span class="estado ${m.estado === 'activa' ? 'ok' : m.estado === 'pendiente' ? 'pend' : 'no'}">${m.estado}</span></td>
         <td>${dinero(m.pagado)} <span class="nota">de ${dinero(precio(m.plan))}</span></td>
-        <td style="white-space:nowrap">${m.estado !== 'anulada' ? `<button class="btn chico" data-pago="${m.id}">Registrar pago</button> ` : ''}<button class="btn claro chico" data-ed="${m.id}">Modificar</button></td></tr>`).join('') || '<tr><td colspan="6" class="nota">Sin resultados.</td></tr>';
+        <td style="white-space:nowrap">${m.estado !== 'anulada' && m.pagado < precio(m.plan) ? `<button class="btn chico" data-pago="${m.id}">Registrar pago</button> ` : ''}<button class="btn claro chico" data-ed="${m.id}">Modificar</button></td></tr>`).join('') || '<tr><td colspan="6" class="nota">Sin resultados.</td></tr>';
       $$('[data-pago]').forEach(b => b.onclick = () => {
         const m = ms.find(x => x.id === b.dataset.pago);
         dialogo(`<h2>Registrar pago</h2><p class="nota" style="margin-bottom:12px">${esc(m.cliente)} · ${esc(m.plan)} ${m.anio}. Se activa al completar ${dinero(precio(m.plan))}.</p>

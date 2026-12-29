@@ -23,23 +23,42 @@ const App = (() => {
   const sincronizar = t => { if (t) desfase = t - Date.now(); };
   const ahora = () => Date.now() + desfase;
 
-  async function api(ruta, datos, tipo) {
-    tipo = tipo || (ruta.startsWith('cliente/') ? 'cliente' : 'personal');
+  // sucio = algo cambió en el servidor y lo que hay en pantalla quedó viejo
+  let sucio = true;
+  async function api(ruta, datos) {
+    const usado = sesiones[AJ_APP]();
     try {
-      const r = await Servidor.llamar(ruta, datos || {}, sesiones[tipo]());
+      const r = await Servidor.llamar(ruta, datos || {}, usado);
       if (r && r.ahora) sincronizar(r.ahora);
+      if (!Servidor.esLectura(ruta)) sucio = true;
       return r;
     } catch (e) {
-      if (e.codigo === 'sin_sesion' || e.codigo === 'suspendido') {
-        sesiones.poner(tipo, null);
+      // solo se cierra la sesión si el servidor lo dice; un corte de internet nunca saca a nadie
+      if (usado && usado === sesiones[AJ_APP]() && (e.codigo === 'sin_sesion' || e.codigo === 'suspendido')) {
+        sesiones.poner(AJ_APP, null);
         aviso(e.message, true);
-        const destino = tipo === 'cliente' ? '#/entrar' : '#/personal';
-        if (location.hash === destino) setTimeout(navegar, 0);   // misma ruta: no hay hashchange, se vuelve a dibujar
-        else location.hash = destino;
+        ir(AJ_APP === 'cliente' ? '#/entrar' : '#/personal');
       }
       throw e;
     }
   }
+  // cambia de pantalla; si ya está en ella, la vuelve a dibujar (una sola vez)
+  function ir(destino) { if (location.hash === destino) setTimeout(navegar, 0); else location.hash = destino; }
+
+  // pregunta cada cierto tiempo si hubo cambios desde otro aparato
+  function vigilar(cadaMs, revisar) {
+    let ocupado = false;
+    const paso = async () => {
+      if (ocupado || document.hidden || !sesiones[AJ_APP]()) return;
+      ocupado = true;
+      try { await revisar(); } catch {} finally { ocupado = false; }
+    };
+    setInterval(paso, cadaMs);
+    document.addEventListener('visibilitychange', paso);
+    window.addEventListener('online', paso);
+  }
+  // no redibujar mientras la persona escribe o tiene un cuadro abierto
+  const enUso = () => !!$('dialog[open]') || /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
 
   function aviso(texto, error) {
     const d = document.createElement('div');
@@ -94,7 +113,7 @@ const App = (() => {
       av.style.strokeDashoffset = visible * (Math.max(0, fin - t) / total);
     });
     $$('[data-reloj]').forEach(el => el.textContent = new Date(t).toLocaleTimeString('es-EC'));
-    if (vencio && alVencer) alVencer();
+    if (vencio) { sucio = true; if (alVencer) alVencer(); }
   }, 1000);
 
   // ---- rutas ----
@@ -106,15 +125,19 @@ const App = (() => {
     limpiar = []; alVencer = null;
     const [seccion, sub] = rutaActual();
     window.scrollTo(0, 0);
-    if (seccion === 'personal') return Personal.mostrar(sub);
+    if (AJ_APP === 'personal') return Personal.mostrar(sub);
     return Cliente.mostrar(seccion, sub);
+  }
+  function sinConexion(mensaje) {
+    $('#app').innerHTML = `<div class="sin-red"><img src="${LOGO}" alt="Abuelo Juan" width="150"><h1>No pudimos cargar tus datos</h1><p class="nota">${esc(mensaje)}</p><button class="btn azul">Reintentar</button></div>`;
+    $('.sin-red button').onclick = navegar;
   }
 
   // ---- diálogos para formularios del panel ----
-  function dialogo(html, alEnviar) {
+  function dialogo(html, alEnviar, boton = 'Guardar') {
     const d = document.createElement('dialog');
     d.innerHTML = `<form method="dialog" novalidate>${html}<div class="error-form oculto"></div>
-      <div class="acciones"><button type="button" class="btn claro" data-cerrar>Cancelar</button><button class="btn azul" value="ok">Guardar</button></div></form>`;
+      <div class="acciones"><button type="button" class="btn claro" data-cerrar>Cancelar</button><button class="btn azul" value="ok">${boton}</button></div></form>`;
     document.body.appendChild(d);
     d.showModal();
     const f = $('form', d);
@@ -124,8 +147,11 @@ const App = (() => {
       ev.preventDefault();
       const datos = Object.fromEntries(new FormData(f));
       $$('input[type=checkbox]', f).forEach(c => { if (!c.name.includes('[]')) datos[c.name] = c.checked; });
-      try { await alEnviar(datos, f); d.close(); }
+      const btn = $('.acciones .azul', d); if (btn.disabled) return;   // un doble toque no guarda dos veces
+      btn.disabled = true;
+      try { if (await alEnviar(datos, f) !== false) d.close(); }
       catch (e) { const er = $('.error-form', d); er.textContent = e.message; er.classList.remove('oculto'); }
+      finally { btn.disabled = false; }
     };
     return d;
   }
@@ -157,12 +183,26 @@ const App = (() => {
     });
   }
 
+  // ofrecer la instalación como app en la pantalla de inicio
+  let invitacion = null;
+  window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); invitacion = ev; });
+  function instalacion(el) {
+    if (!el || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;
+    const ios = /iPhone|iPad/.test(navigator.userAgent);
+    if (!ios && !invitacion) return;
+    el.innerHTML = `<section class="ficha seccion"><h3>Ten la app en tu pantalla de inicio</h3>${ios
+      ? '<p class="nota" style="margin-top:6px">En Safari toca el botón Compartir y elige “Agregar a pantalla de inicio”.</p>'
+      : '<button class="btn azul chico" style="margin-top:12px">Instalar la app</button>'}</section>`;
+    if (!ios) $('button', el).onclick = async () => { invitacion.prompt(); await invitacion.userChoice; invitacion = null; el.innerHTML = ''; };
+  }
+
   function iniciar() {
     window.addEventListener('hashchange', navegar);
     navegar();
   }
 
   return { $, $$, esc, api, aviso, cuenta, fecha, hora, fechaHora, dinero, iniciales, aro, ahora, sincronizar, sesiones,
-    navegar, alSalir, dialogo, enviarFormulario, fotoCuadrada, iniciar, LOGO, DIA,
-    set alVencer(fn) { alVencer = fn; } };
+    navegar, ir, vigilar, enUso, sinConexion, alSalir, dialogo, enviarFormulario, fotoCuadrada, iniciar, LOGO, DIA,
+    get sucio() { return sucio; }, set sucio(v) { sucio = v; },
+    instalacion, set alVencer(fn) { alVencer = fn; } };
 })();
