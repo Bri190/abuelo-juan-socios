@@ -15,6 +15,16 @@ const Cliente = (() => {
   };
   const icono = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS[n]}</svg>`;
 
+  const trazo = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+  const MAS = `<span class="mas" aria-hidden="true">${trazo('M12 5v14M5 12h14')}</span>`;
+
+  // taza vista desde arriba; si el local puso su propia foto, se usa esa en un círculo
+  const TAZAS = ['pasado', 'americano', 'espresso', 'te'];
+  function taza(b) {
+    const dibujada = TAZAS.includes(b.id) && (!b.foto || b.foto.startsWith('assets/fotos/'));
+    return `<img class="taza ${dibujada ? '' : 'foto'}" src="${esc(dibujada ? `assets/tazas/${b.id}.webp` : img(b.foto, 400) || LOGO)}" alt="" draggable="false">`;
+  }
+
   let estado = null;
 
   async function mostrar(seccion, sub) {
@@ -62,7 +72,7 @@ const Cliente = (() => {
     const c = estado.cliente;
     const h = new Date(ahora()).getHours();
     const saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
-    const enlaces = [['inicio', 'Inicio'], ['cafe', 'Mi café'], ['revuelve', 'Revuelve'], ['historial', 'Historial'], ['perfil', 'Perfil']];
+    const enlaces = [['inicio', 'Inicio'], ['cafe', 'Mi café'], ['revuelve', 'Revuelve'], ['historial', 'Diario'], ['perfil', 'Perfil']];
     raiz().innerHTML = `<div class="cliente">
       <nav class="navegacion" aria-label="Principal">
         <a class="marca-nav" href="#/inicio" aria-label="Inicio"><img src="${LOGO}" alt="Abuelo Juan, Cafetería y Parrillada"></a>
@@ -216,72 +226,47 @@ const Cliente = (() => {
     });
   }
   // ======================= INICIO =======================
-  function bloqueEstado() {
-    const e = estado, m = e.membresia;
-    const b = e.beneficio, sol = e.solicitud;
-    let derecha;
-    if (sol) derecha = `<div class="socio-estado">${aro({ titulo: 'Listo', sub: 'en caja' })}<div class="texto"><strong>${esc(sol.bebida.nombre)} por canjear</strong><span class="nota">Muestra tu código al barista.</span><a class="btn sobre-azul" href="#/cafe">Mostrar mi código</a></div></div>`;
-    else if (b.disponible) derecha = `<div class="socio-estado">${aro({ titulo: 'Hoy', sub: 'disponible' })}<div class="texto"><strong>Tu café de hoy está disponible</strong><span class="nota">Elige tu bebida y canjéala en caja.</span><a class="btn" href="#/cafe">Elegir mi café</a></div></div>`;
-    else derecha = `<div class="socio-estado">${aro({ fin: b.proximo, sub: 'para el próximo' })}<div class="texto"><strong>Ya disfrutaste tu ${esc(nombreBebida(b.ultimo.bebidaId).toLowerCase())}</strong><span class="nota">Tu próxima bebida se habilita esta medianoche.</span></div></div>`;
-    return `<section class="socio">
-      <div>
-        <div class="plan-linea"><span class="sello">Socio ${esc(m.planNombre)}</span></div>
-        <h2>Membresía ${esc(m.planNombre)}</h2>
-        <p class="nota">Vigente hasta el 31 de diciembre de ${m.anio}</p>
-        <div class="incluye">${e.bebidas.map(x => `<span>${esc(x.nombre)}</span>`).join('')}</div>
-      </div>
-      ${derecha}
-    </section>`;
+  // tarjeta de "hoy": código por mostrar o cuánto falta para la próxima bebida
+  function tarjetaHoy() {
+    const e = estado, b = e.beneficio, s = e.solicitud;
+    if (s) return `<section class="hoy-tarjeta"><h2>Tu ${esc(s.bebida.nombre.toLowerCase())} te espera</h2><p>Muestra tu código en caja.</p><a class="btn" href="#/cafe">Ver mi código</a>${taza(s.bebida)}</section>`;
+    if (b.disponible) return '';
+    const u = e.catalogo.find(x => x.id === b.ultimo.bebidaId) || { id: b.ultimo.bebidaId, nombre: 'bebida' };
+    return `<section class="hoy-tarjeta"><p>Hoy disfrutaste tu ${esc(u.nombre.toLowerCase())}</p><div class="cuenta" data-cuenta="${b.proximo}">${App.cuenta(b.proximo - ahora())}</div><p>para tu próxima bebida, a las 00:00</p>${taza(u)}</section>`;
   }
   const planNombre = id => (estado.planes.find(p => p.id === id) || {}).nombre || id;
   const nombreBebida = id => (estado.catalogo.find(b => b.id === id) || {}).nombre || id;
-  function diaRelativo(t) {
-    const d = new Date(t), hoy = new Date(ahora());
-    const man = new Date(hoy); man.setDate(hoy.getDate() + 1);
-    if (d.toDateString() === hoy.toDateString()) return 'hoy';
-    if (d.toDateString() === man.toDateString()) return 'mañana';
-    return 'el ' + d.toLocaleDateString('es-EC', { weekday: 'long' });
-  }
-
   function vistaInicio() {
     const e = estado, m = e.membresia;
     const diasFin = m ? Math.ceil((m.vence - ahora()) / DIA) : null;
     const renovar = e.puedeRenovar && diasFin <= 15;
     const f = e.frase;
+    const libre = e.beneficio.disponible && !e.solicitud;
     vista().innerHTML = `
-      ${bloqueEstado()}
       ${renovar ? `<div class="aviso-renovar"><p><b>Tu membresía termina en ${diasFin} ${diasFin === 1 ? 'día' : 'días'}.</b> ${e.siguiente ? 'Tu renovación está pendiente de pago en caja.' : `Renuévala para ${m.anio + 1} y sigue con tu café sin pausas.`}</p><a class="btn azul chico" href="#/membresia">Renovar</a></div>` : ''}
-      <div class="dos-col seccion">
-        <section class="frase-dia">
-          <span class="etiqueta">Revuelve tu día</span>
+      ${tarjetaHoy()}
+      <div class="titulo-hoy" ${libre ? '' : 'style="margin-top:30px"'}><div><h2>${libre ? '¿Qué tomas hoy?' : 'Nuestra barra'}</h2><p>${libre ? 'Tu bebida está lista.' : e.solicitud ? 'Tu bebida de hoy ya está elegida.' : 'Mañana eliges otra vez.'}</p></div><span class="socio-pill">Socio ${esc(m.planNombre)}</span></div>
+      <div class="barra">${e.catalogo.map(b => {
+        const incluida = e.bebidas.some(x => x.id === b.id), pedible = libre && incluida;
+        const cuerpo = `${taza(b)}<h3>${esc(b.nombre)}</h3><p>${esc(b.descripcion)}</p><div class="pie"><span class="chapa">${incluida ? 'Incluida' : 'Solo ' + esc(b.planes.map(planNombre).join(' o '))}</span>${pedible ? MAS : ''}</div>`;
+        return pedible ? `<a class="cafe-card" href="#/cafe/${esc(b.id)}" aria-label="Elegir ${esc(b.nombre)}">${cuerpo}</a>` : `<article class="cafe-card ${incluida ? '' : 'cerrada'}">${cuerpo}</article>`;
+      }).join('')}</div>
+      <div class="dos-col">
+        <section class="frase-dia con-taza">
           ${f && f.bloqueada
-            ? `<blockquote>${esc(f.texto)}</blockquote><p class="nota">Nueva frase en <b data-cuenta="${f.proxima}">${App.cuenta(f.proxima - ahora())}</b></p>`
-            : `<h3 style="font-size:1.3rem">Tu frase de hoy está en el fondo de la taza</h3><p class="nota">Revuelve el café y descubre qué te dice el día. Una frase nueva cada día, desde las 00:00.</p><a class="btn azul" href="#/revuelve" style="justify-self:start">Revolver mi café</a>`}
+            ? `<span class="etiqueta">Tu frase de hoy</span><blockquote>${esc(f.texto)}</blockquote>`
+            : `<h3 style="font-size:1.25rem">Tu frase de hoy está en el fondo de la taza</h3><a class="btn azul" href="#/revuelve" style="justify-self:start">Revolver</a>`}
+          ${taza({ id: 'espresso' })}
         </section>
-        <section class="frase-dia">
-          <span class="etiqueta">Así funciona</span>
-          <ol class="nota" style="margin:0;padding-left:1.1rem;display:grid;gap:.4rem">
-            <li>Elige tu bebida en <b>Mi café</b>.</li>
-            <li>Muestra tu código en vivo al barista. Se renueva cada minuto.</li>
-            <li>Disfruta. Cada día, desde las 00:00, tienes una nueva bebida.</li>
-          </ol>
-        </section>
+        ${e.beneficio.ultimo ? '' : `<section class="frase-dia"><h3>Así pides tu café</h3><ol class="pasos">
+          <li>Elige tu bebida del día.</li><li>Muestra tu código en caja.</li><li>Desde las 00:00 eliges otra vez.</li></ol></section>`}
       </div>
       <section class="seccion">
-        <div class="seccion-cab"><h2>Nuestra barra</h2>${m ? '' : '<a href="#/membresia">Ver planes</a>'}</div>
-        <div class="tira">${e.catalogo.map(b => {
-          const incluida = m ? e.bebidas.some(x => x.id === b.id) : true;
-          const etiqueta = !m ? '' : incluida ? '' : `<span class="bloqueo">${esc(b.planes.map(planNombre).join(' / '))}</span>`;
-          return `<article class="bebida-mini ${incluida ? '' : 'no-incluida'}"><img src="${img(b.foto, 400)}" alt="${esc(b.nombre)}" loading="lazy">${etiqueta}<div><h3>${esc(b.nombre)}</h3></div></article>`;
-        }).join('')}</div>
-      </section>
-      <section class="seccion">
         <a class="menu-local" href="${MENU_LOCAL}" target="_blank" rel="noopener">
-          <div><span class="etiqueta">Cafetería & Parrillada</span><h3>Ver el menú del local</h3><p class="nota">La carta completa de Abuelo Juan, Ambato.</p></div>
+          <div><h3>Ver el menú del local</h3><p class="nota">La carta completa de Abuelo Juan, Ambato.</p></div>
           <span class="flecha" aria-hidden="true">↗</span>
         </a>
-      </section>
-      <p class="nota" style="text-align:center;margin:36px 0 8px">Abuelo Juan · Cafetería & Parrillada</p>`;
+      </section>`;
     App.alVencer = () => App.navegar();
   }
 
@@ -310,17 +295,17 @@ const Cliente = (() => {
     }
     const sel = sub && sub !== 'elegir' ? e.bebidas.find(b => b.id === sub) : null;
     if (sel) {
-      vista().innerHTML = `<p><a href="#/cafe">← Elegir otra bebida</a></p>
-        <div class="detalle-bebida seccion" style="margin-top:14px">
-          <img src="${img(sel.foto, 1000)}" alt="${esc(sel.nombre)}">
-          <div class="texto">
-            <span class="etiqueta">Incluido en tu membresía ${esc(e.membresia.planNombre)}</span>
-            <h2>${esc(sel.nombre)}</h2>
+      $('.cliente').classList.add('ficha-abierta');
+      vista().innerHTML = `<article class="ficha-bebida">
+          <div class="ficha-top"><a class="volver" href="#/cafe" aria-label="Volver a las bebidas">${trazo('M15 5l-7 7 7 7')}</a>${taza(sel)}</div>
+          <div class="ficha-texto">
+            <span class="chapa-clara">Incluida en tu membresía ${esc(e.membresia.planNombre)}</span>
+            <h1>${esc(sel.nombre)}</h1>
             <p>${esc(sel.descripcion)}</p>
-            <p class="nota">Al confirmar se genera tu código para canjear en caja. Tienes una bebida por día; la siguiente se habilita a las 00:00.</p>
-            <div class="acciones"><button class="btn" id="confirmar">Confirmar mi ${esc(sel.nombre.toLowerCase())}</button><a class="btn claro" href="#/cafe">Cambiar</a></div>
+            <p class="nota">Al pedirla verás tu código para mostrar en caja. Tienes una bebida por día y desde las 00:00 puedes elegir otra.</p>
+            <button class="btn ancho" id="confirmar">Pedir mi ${esc(sel.nombre.toLowerCase())}</button>
           </div>
-        </div>`;
+        </article>`;
       $('#confirmar').onclick = async ev => {
         ev.target.disabled = true;
         try { await api('cliente/canje/solicitar', { bebidaId: sel.id }); App.ir('#/cafe'); }
@@ -328,19 +313,17 @@ const Cliente = (() => {
       };
       return;
     }
-    vista().innerHTML = `<h1>Mi café diario</h1>
-      <p class="nota" style="margin-top:.3rem">Elige la bebida de hoy. Tu membresía ${esc(e.membresia.planNombre)} incluye ${e.bebidas.length} ${e.bebidas.length === 1 ? 'opción' : 'opciones'}.</p>
+    vista().innerHTML = `<h1>¿Qué tomas hoy?</h1>
+      <p class="nota" style="margin-top:.3rem">Elige una. Tu membresía ${esc(e.membresia.planNombre)} incluye ${e.bebidas.length} ${e.bebidas.length === 1 ? 'opción' : 'opciones'}.</p>
       <div class="menu-bebidas seccion">${e.bebidas.map(b => `
-        <a class="bebida" href="#/cafe/${b.id}" style="text-decoration:none;color:inherit">
-          <img src="${img(b.foto, 500)}" alt="" loading="lazy"><div><h3>${esc(b.nombre)}</h3><p>${esc(b.descripcion)}</p></div></a>`).join('')}</div>`;
+        <a class="bebida" href="#/cafe/${esc(b.id)}" style="text-decoration:none;color:inherit" aria-label="Elegir ${esc(b.nombre)}">${taza(b)}<h3>${esc(b.nombre)}</h3>${MAS}</a>`).join('')}</div>`;
   }
-
   function pantallaQR() {
     const s = estado.solicitud;
     vista().innerHTML = `<h1>Mi café diario</h1>
       <div class="qr-vista seccion">
         <div class="qr-tarjeta" id="tarjeta">
-          <div class="cab"><img src="${img(s.bebida.foto, 120)}" alt=""><div><span class="etiqueta">Tu bebida de hoy</span><h3>${esc(s.bebida.nombre)}</h3></div></div>
+          <div class="cab">${taza(s.bebida)}<div><span class="etiqueta">Tu bebida de hoy</span><h3>${esc(s.bebida.nombre)}</h3></div></div>
           <div id="qr-zona" style="display:grid;justify-items:center;gap:10px;width:100%"><div class="girador"></div></div>
         </div>
         <p class="nota" style="max-width:40ch;text-align:center">Muestra esta pantalla al barista. El código cambia cada minuto y solo sirve una vez, así que una captura de pantalla no funciona.</p>
@@ -397,7 +380,7 @@ const Cliente = (() => {
   function pantallaExito(c) {
     const fin = estado.beneficio.proximo;
     vista().innerHTML = `<h1>Mi café diario</h1>
-      <div class="exito seccion"><img src="${img(c.bebida.foto, 300)}" alt="">
+      <div class="exito seccion">${taza(c.bebida)}
         <h2>¡Canje confirmado! Disfruta tu ${esc(c.bebida.nombre.toLowerCase())}</h2>
         <p class="nota">Canje registrado a las ${hora(c.cerrada)} en caja. Tu próxima bebida se habilita a las 00:00.</p>
         ${fin ? aro({ fin, sub: 'para el próximo' }) : ''}
@@ -564,8 +547,8 @@ const Cliente = (() => {
   async function tarjetaFrase(texto, conFoto = true, combo = null) {
     const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d');
-    const SERIF = "'DM Serif Display', Georgia, serif", SANS = "Archivo, 'Segoe UI', sans-serif";
-    await Promise.all([document.fonts.load(`italic 80px 'DM Serif Display'`), document.fonts.load(`600 30px Archivo`)]).catch(() => {});
+    const SERIF = "'DM Serif Display', Georgia, serif", SANS = "Lexend, 'Segoe UI', sans-serif";
+    await Promise.all([document.fonts.load(`italic 80px 'DM Serif Display'`), document.fonts.load(`600 30px Lexend`)]).catch(() => {});
     const [logo, foto] = await Promise.all([cargarImagen(LOGO), conFoto ? cargarImagen(FOTO_TARJETA, true) : null]);
 
     // fondo de papel crema con luz suave arriba
@@ -648,41 +631,54 @@ const Cliente = (() => {
   }
 
   // ======================= HISTORIAL =======================
+  let mesVisto = 0;                      // 0 = este mes, -1 = el anterior…
   async function vistaHistorial(sub) {
     const h = await api('cliente/historial');
-    const pest = sub === 'frases' ? 'frases' : 'canjes';
-    const hoy = new Date(ahora()), y = hoy.getFullYear(), mo = hoy.getMonth();
-    const usados = new Set(h.canjes.filter(c => c.estado === 'Confirmado').map(c => new Date(c.fecha).toDateString()));
-    const primero = (new Date(y, mo, 1).getDay() + 6) % 7, diasMes = new Date(y, mo + 1, 0).getDate();
-    let cal = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(d => `<span class="cab">${d}</span>`).join('') + '<span></span>'.repeat(primero);
-    for (let d = 1; d <= diasMes; d++) {
-      const f = new Date(y, mo, d), us = usados.has(f.toDateString());
-      cal += `<span class="${us ? 'usado' : ''} ${d === hoy.getDate() ? 'hoy' : ''}" ${us ? 'title="Café canjeado"' : ''}>${d}</span>`;
-    }
-    let lista = '', mesAnt = '';
-    const items = pest === 'canjes' ? h.canjes : h.frases;
-    items.forEach(it => {
-      const f = new Date(it.fecha), mes = f.toLocaleDateString('es-EC', { month: 'long', year: 'numeric' });
-      if (mes !== mesAnt) { lista += `<li class="mes">${mes}</li>`; mesAnt = mes; }
-      const dia = `<div class="dia"><b>${f.getDate()}</b><span>${f.toLocaleDateString('es-EC', { weekday: 'short' })}</span></div>`;
-      lista += pest === 'canjes'
-        ? `<li>${dia}<div><b>${esc(it.bebida)}</b><br><span class="nota">${hora(it.fecha)}${it.motivo ? ' · ' + esc(it.motivo) : ''}</span></div><span class="estado ${it.estado === 'Confirmado' ? 'ok' : 'no'}">${it.estado}</span></li>`
-        : `<li>${dia}<div style="grid-column:span 2">“${esc(it.texto)}”</div></li>`;
-    });
-    vista().innerHTML = `<h1>Historial</h1>
-      <div class="cifras seccion">
-        <div class="cifra"><b>${h.resumen.diasUsados}</b><span>días con café en ${h.resumen.anio}</span></div>
-        <div class="cifra"><b>${h.canjes.filter(c => c.estado === 'Confirmado').length}</b><span>canjes en total</span></div>
-        <div class="cifra"><b style="font-size:1.1rem">${esc(h.resumen.favorita || '—')}</b><span>tu bebida favorita</span></div>
-      </div>
-      <section class="seccion"><h3 style="text-transform:capitalize">${hoy.toLocaleDateString('es-EC', { month: 'long', year: 'numeric' })}</h3><div class="calendario">${cal}</div></section>
-      <div class="pestanas" role="tablist">
-        <button role="tab" class="${pest === 'canjes' ? 'activo' : ''}" aria-selected="${pest === 'canjes'}" onclick="location.hash='#/historial/canjes'">Canjes</button>
-        <button role="tab" class="${pest === 'frases' ? 'activo' : ''}" aria-selected="${pest === 'frases'}" onclick="location.hash='#/historial/frases'">Frases reveladas</button>
-      </div>
-      <ul class="lista">${lista || `<li><span></span><p class="nota">Todavía no hay ${pest === 'canjes' ? 'canjes' : 'frases'} registrados.</p></li>`}</ul>`;
-  }
+    const frases = sub === 'frases', hoy = new Date(ahora());
+    const items = frases ? h.frases : h.canjes;
+    const clave = t => new Date(t).toDateString();
+    const porDia = new Map(h.canjes.filter(c => c.estado === 'Confirmado').map(c => [clave(c.fecha), c]));
+    const bebidaDe = c => estado.catalogo.find(b => b.id === c.bebidaId) || { id: c.bebidaId, nombre: c.bebida };
+    const primera = h.canjes.concat(h.frases).reduce((m, x) => Math.min(m, x.fecha), ahora()), p0 = new Date(primera);
+    const minimo = (p0.getFullYear() - hoy.getFullYear()) * 12 + p0.getMonth() - hoy.getMonth();
+    mesVisto = Math.max(minimo, Math.min(0, mesVisto));
 
+    vista().innerHTML = `<h1>Mi diario de café</h1>
+      <nav class="segmento" aria-label="Qué ver"><a href="#/historial" class="${frases ? '' : 'activo'}">Cafés</a><a href="#/historial/frases" class="${frases ? 'activo' : ''}">Frases</a></nav>
+      <div id="mes"></div>`;
+
+    function pintar() {
+      const ini = new Date(hoy.getFullYear(), hoy.getMonth() + mesVisto, 1), y = ini.getFullYear(), mo = ini.getMonth();
+      const delMes = items.filter(x => { const f = new Date(x.fecha); return f.getFullYear() === y && f.getMonth() === mo; });
+      const nombre = ini.toLocaleDateString('es-EC', { month: 'long' });
+      let cal = '', dia = '', lista = '';
+      if (!frases) {
+        const dias = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+        cal = dias.map(d => `<span class="cab" aria-label="${d}">${d.slice(0, 2)}</span>`).join('') + '<span class="vacio"></span>'.repeat((ini.getDay() + 6) % 7);
+        for (let d = 1; d <= new Date(y, mo + 1, 0).getDate(); d++) {
+          const f = new Date(y, mo, d), c = porDia.get(f.toDateString()), esHoy = f.toDateString() === hoy.toDateString();
+          cal += `<span class="${c ? 'usado' : f > hoy ? 'futuro' : ''} ${esHoy ? 'hoy' : ''}" ${c ? `role="img" aria-label="${d} de ${nombre}: ${esc(c.bebida)}"` : ''}>${c ? taza(bebidaDe(c)) : d}</span>`;
+        }
+      }
+      delMes.forEach(it => {
+        const k = clave(it.fecha);
+        if (k !== dia) { lista += `<h3>${new Date(it.fecha).toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' })}</h3>`; dia = k; }
+        lista += frases ? `<p class="dicho">“${esc(it.texto)}”</p>`
+          : `<div class="fila">${taza(bebidaDe(it))}<div><b>${esc(it.bebida)}</b><small>${it.motivo ? esc(it.motivo) : hora(it.fecha)}</small></div>${it.estado === 'Confirmado' ? '' : '<span class="estado no">No entregado</span>'}</div>`;
+      });
+      const cafes = delMes.filter(x => x.estado === 'Confirmado').length;
+      $('#mes').innerHTML = `
+        <div class="mes-nav"><button id="ant" aria-label="Mes anterior" ${mesVisto <= minimo ? 'disabled' : ''}>${trazo('M15 5l-7 7 7 7')}</button>
+          <h2 aria-live="polite">${nombre}<small>${y}</small></h2>
+          <button id="sig" aria-label="Mes siguiente" ${mesVisto >= 0 ? 'disabled' : ''}>${trazo('M9 5l7 7-7 7')}</button></div>
+        ${frases ? '' : `<div class="calendario">${cal}</div>
+        <div class="resumen-mes"><div><b>${cafes}</b><span>este mes</span></div><div><b>${h.resumen.diasUsados}</b><span>en ${h.resumen.anio}</span></div>${h.resumen.favorita ? `<div><b>${esc(h.resumen.favorita)}</b><span>tu favorita</span></div>` : ''}</div>`}
+        <section class="diario">${lista || `<p class="vacia">${frases ? 'No revelaste frases este mes.' : 'Aún no hay cafés este mes. Cada bebida que pidas aparecerá en el calendario.'}</p>`}</section>`;
+      $('#ant').onclick = () => { mesVisto--; pintar(); };
+      $('#sig').onclick = () => { mesVisto++; pintar(); };
+    }
+    pintar();
+  }
   // ======================= MEMBRESÍA =======================
   function vistaMembresia() {
     const e = estado, m = e.membresia, pend = e.pendiente, an = e.anioDePago;
