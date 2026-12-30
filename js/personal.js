@@ -19,6 +19,7 @@ const Personal = (() => {
     ['validar', 'Validar canje', ['admin', 'trabajador'], 'Validar', '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.500A1.5 1.5 0 0 1 20 5.500V8M20 16v2.500a1.5 1.5 0 0 1-1.500 1.500H16M8 20H5.500A1.5 1.5 0 0 1 4 18.500V16M7.500 12h9"/>'],
     ['hoy', 'Canjes de hoy', ['trabajador'], 'Hoy', '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.500a2.500 2.500 0 0 1 0 5H16M8.500 3.500v2.500M12 3.500v2.500"/>'],
     ['clientes', 'Clientes', ['admin'], 'Clientes', '<circle cx="9" cy="8.500" r="3.200"/><path d="M3 19.500c.6-3.400 2.900-5 6-5s5.400 1.600 6 5M15.500 5.600a3 3 0 0 1 0 5.800M17.500 14.800c2 .6 3.200 2.200 3.500 4.700"/>'],
+    ['cumples', 'Cumpleaños', ['admin'], 'Cumpleaños', '<path d="M4 20h16M5 20v-7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7M5 15.500c1.200 1 2.300 1 3.500 0s2.300-1 3.500 0 2.300 1 3.500 0 2.300-1 3.500 0M12 11V7.500M12 5.200c1-.9 1-1.700 0-2.700-1 1-1 1.800 0 2.700z"/>'],
     ['membresias', 'Membresías y pagos', ['admin'], 'Pagos', '<rect x="3" y="5.500" width="18" height="13" rx="2.500"/><path d="M3 10h18M7 14.500h3"/>'],
     ['catalogo', 'Planes y bebidas', ['admin'], 'Bebidas', '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.500a2.500 2.500 0 0 1 0 5H16M8.500 3.500v2.500M12 3.500v2.500"/>'],
     ['canjes', 'Canjes y rechazos', ['admin'], 'Canjes', '<path d="M4 6.500l1.500 1.500L8 5.500M4 12.500l1.500 1.500L8 11.500M4 18.500l1.500 1.500L8 17.500M12 7h8M12 13h8M12 19h8"/>'],
@@ -76,7 +77,7 @@ const Personal = (() => {
     const enBarra = !!$(`.abajo [data-s="${actual[0]}"]`);
     $$('[data-s]').forEach(a => { const si = a.dataset.s === actual[0]; a.classList.toggle('activo', si); if (si) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if ($('#mas')) $('#mas').classList.toggle('activo', !enBarra);
-    const vistas = { resumen, validar, hoy, clientes, membresias, catalogo, canjes, frases, equipo, registro };
+    const vistas = { resumen, validar, hoy, clientes, cumples, membresias, catalogo, canjes, frases, equipo, registro };
     vistaActual = actual[0] === 'validar' ? null : vistas[actual[0]];   // la validación en curso nunca se redibuja sola
     envivo = false;
     pv().innerHTML = '<div class="esqueleto" aria-label="Cargando"><i></i><i></i><i></i></div>';
@@ -216,6 +217,7 @@ const Personal = (() => {
         ${f.cliente ? `<div class="persona"><div class="avatar">${f.cliente.foto ? `<img src="${f.cliente.foto}" alt="Foto del cliente">` : esc(f.cliente.nombre.split(' ').slice(0, 2).map(x => x[0]).join(''))}</div>
           <div><h3>${esc(f.cliente.nombre)}</h3><p class="nota">Cédula ${esc(f.cliente.identificacion)}${f.cliente.foto ? '' : '. Sin foto: pide su cédula'}</p>${f.membresia ? `<span class="chapa">Socio ${esc(f.membresia.plan)}</span>` : ''}</div></div>` : ''}
         ${f.estado === 'rechazado' && f.beneficio ? `<p class="nota">Bebida del día: ${esc(f.beneficio)}</p>` : ''}
+        ${f.cumple && f.estado !== 'rechazado' ? `<div class="cumple-ficha"><b>¡Hoy es su cumpleaños!</b><span>${f.cumple.entregada ? 'Ya recibió su cortesía.' : 'Felicítale y entrégale su cortesía. Revisa la fecha en su cédula.'}</span>${f.cumple.entregada ? '' : `<button class="btn chico" data-cortesia="${esc(f.cumple.clienteId)}">Marcar cortesía entregada</button>`}</div>` : ''}
         ${f.estado === 'listo' ? `<button class="btn ancho confirmar" id="ok">Confirmar y entregar</button>
           <details class="rechazo"><summary>Hay un problema</summary><div class="acciones"><select id="motivo" aria-label="Motivo del rechazo">
             <option>La persona no coincide con la cuenta</option><option>Bebida no disponible en este momento</option><option>El cliente desistió</option></select>
@@ -223,6 +225,12 @@ const Personal = (() => {
         ${f.estado === 'confirmado' ? `<p class="nota">Registrado a las ${hora(App.ahora())}. Podrá pedir otra bebida desde las 00:00.</p>` : ''}
       </div>`;
       $('#resultado').scrollIntoView({ block: innerWidth < 1000 ? 'start' : 'nearest', behavior: 'smooth' });
+      const cor = $('#resultado [data-cortesia]');
+      if (cor) cor.onclick = async () => {
+        cor.disabled = true;
+        try { await api('personal/cortesia', { clienteId: cor.dataset.cortesia }); f.cumple.entregada = true; cor.previousElementSibling.textContent = 'Cortesía entregada.'; cor.remove(); }
+        catch (e) { cor.disabled = false; aviso(e.message, true); }
+      };
       if (f.estado !== 'listo' && $('#cam')) {
         const otro = document.createElement('button'); otro.className = 'btn azul'; otro.textContent = 'Escanear otro'; otro.onclick = escanear;
         $('.resultado').appendChild(otro);
@@ -230,7 +238,7 @@ const Personal = (() => {
       if (f.estado === 'listo') {
         $('#ok').onclick = async ev => {
           ev.target.disabled = true;
-          try { const r = await api('personal/confirmar', { verificacion }); verificacion = null; pintar(r.ficha); if (navigator.vibrate) navigator.vibrate([60, 40, 60]); }
+          try { const r = await api('personal/confirmar', { verificacion }); verificacion = null; if (f.cumple && r.ficha.cumple) r.ficha.cumple.entregada = r.ficha.cumple.entregada || f.cumple.entregada; pintar(r.ficha); if (navigator.vibrate) navigator.vibrate([60, 40, 60]); }
           catch (e) { pintar({ estado: 'rechazado', motivo: e.message }); }
         };
         $('#no').onclick = async () => {
@@ -334,6 +342,7 @@ const Personal = (() => {
         <div><p>${h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'}, ${esc(yo.nombre.split(' ')[0])}</p><div class="grande" data-n="${r.canjesHoy}" data-k="canjes"></div><p>${r.canjesHoy === 1 ? 'canje' : 'canjes'} hoy${r.rechazosHoy ? ` <a class="rech" href="#/personal/canjes">${r.rechazosHoy} ${r.rechazosHoy === 1 ? 'rechazado' : 'rechazados'}</a>` : ''}</p><a class="btn" href="#/personal/validar">Validar canje</a></div>
         ${App.taza({ id: canjes[0] ? canjes[0].bebidaId : 'pasado', foto: canjes[0] && canjes[0].foto })}
       </section>
+      ${r.cumples && r.cumples.length ? `<a class="cumple-aviso" href="#/personal/cumples">${trazo(SECCIONES.find(s => s[0] === 'cumples')[4])}<span><b>${r.cumples.length === 1 ? 'Hoy cumple años' : 'Hoy cumplen años'}</b>${esc(r.cumples.map(c => c.nombre).join(', '))}</span></a>` : ''}
       <div class="kpis ${envivo ? '' : 'sube'}">
         <a class="caja kpi" href="#/personal/membresias"><span>Socios activos</span><b data-n="${r.activas}" data-k="activas"></b><small>${r.porPlan.map(p => `${esc(p.nombre)} ${p.n}`).join(', ')}</small></a>
         <a class="caja kpi ${r.pendientes ? 'alerta' : ''}" href="#/personal/membresias"><span>Por cobrar</span><b data-n="${r.pendientes}" data-k="pend"></b><small>${r.pendientes ? 'Registrar pagos' : 'Todo al día'}</small></a>
@@ -406,6 +415,31 @@ const Personal = (() => {
           $('.acciones .azul', d).textContent = 'Listo';
           return false;                       // deja el cuadro abierto para leer el código
         }, 'Generar código');
+    });
+  }
+
+  // ======================= CUMPLEAÑOS =======================
+  async function cumples() {
+    const { clientes: todos } = await api('admin/cumples');
+    const f = t => new Date(t + 'T12:00'), corta = t => f(t).toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' });
+    const de = c => c.nombre.split(' ')[0];
+    // abre WhatsApp con el saludo escrito; el mensaje solo sale si la persona lo envía
+    const saludo = c => { const n = c.telefono.replace(/\D/g, '').replace(/^0/, '593'); return `https://wa.me/${n}?text=${encodeURIComponent(`¡Feliz cumpleaños, ${de(c)}! Hoy la casa invita: pasa por tu cortesía con tu cédula. Con cariño, Abuelo Juan.`)}`; };
+    const cara = c => `<div class="avatar">${c.foto ? `<img src="${c.foto}" alt="">` : esc(iniciales(...c.nombre.split(' ')))}</div>`;
+    const boton = c => c.entregada ? '<span class="estado ok">Cortesía entregada</span>' : `<button class="btn chico" data-cortesia="${esc(c.id)}">Entregar cortesía</button>`;
+    const hoy = todos.filter(c => c.faltan === 0), pasados = todos.filter(c => c.hace > 0 && c.hace <= 7 && !c.entregada && c.socio), luego = todos.filter(c => c.faltan > 0);
+    let mes = '';
+    pv().innerHTML = `${cabecera('Cumpleaños', 'La cortesía se entrega una vez al año a cada persona.')}
+      ${hoy.length ? hoy.map(c => `<section class="cumple-hoy">${cara(c)}<div><p>Hoy cumple ${c.edad}</p><h2>${esc(c.nombre)}</h2>${c.socio ? '' : '<p>Aún no tiene membresía activa.</p>'}<div class="acciones">${boton(c)}<a class="btn claro chico" target="_blank" rel="noopener" href="${saludo(c)}">Saludar por WhatsApp</a></div></div></section>`).join('') : '<section class="caja"><p class="vacia">Hoy nadie cumple años.</p></section>'}
+      ${pasados.length ? `<section class="caja" style="margin-top:16px"><h2>Aún pueden recogerla</h2><p class="nota">Cumplieron en los últimos 7 días y no han recibido su cortesía.</p><ul class="vivos">${pasados.map(c => `<li>${cara(c)}<div><b>${esc(c.nombre)}</b><small>hace ${c.hace} ${c.hace === 1 ? 'día' : 'días'}</small></div>${boton(c)}</li>`).join('')}</ul></section>` : ''}
+      <section class="caja" style="margin-top:16px"><h2>Próximos</h2>${luego.length ? `<ul class="vivos proximos">${luego.map(c => {
+        const m = f(c.fecha).toLocaleDateString('es-EC', { month: 'long', year: 'numeric' }), t = m !== mes ? `<li class="mes">${m}</li>` : ''; mes = m;
+        return `${t}<li>${cara(c)}<div><b>${esc(c.nombre)}</b><small>${corta(c.fecha)}, cumple ${c.edad}</small></div><div class="cuando"><b>${c.faltan === 1 ? 'mañana' : c.faltan + ' días'}</b>${c.socio ? '' : '<small>sin membresía</small>'}</div></li>`;
+      }).join('')}</ul>` : '<p class="vacia">Cuando tengas más clientes, sus cumpleaños aparecerán aquí.</p>'}</section>`;
+    $$('#pv [data-cortesia]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await api('personal/cortesia', { clienteId: b.dataset.cortesia }); aviso('Cortesía entregada.'); envivo = true; await cumples(); }
+      catch (e) { b.disabled = false; aviso(e.message, true); }
     });
   }
 

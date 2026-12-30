@@ -2,7 +2,7 @@
    la de clientes no puede llamar a ninguna función del personal, y al revés. */
 const Servidor = (() => {
   class ErrorApi extends Error { constructor(codigo, mensaje, extra) { super(mensaje); this.codigo = codigo; this.extra = extra; } }
-  const LECTURA = /(estado|estado-inicial|pulso|historial|yo|hoy|resumen|admin\/(clientes|membresias|catalogo|canjes|personal|auditoria))$/;
+  const LECTURA = /(estado|estado-inicial|pulso|historial|yo|hoy|resumen|admin\/(clientes|membresias|catalogo|canjes|personal|auditoria|cumples))$/;
   // borra lo que versiones anteriores guardaban dentro del teléfono
   try { ['abuelojuan_db_v1', 'abuelojuan_db_v2'].forEach(k => localStorage.removeItem(k)); } catch {}
 

@@ -16,6 +16,7 @@ Son dos aplicaciones que comparten la misma base de datos en internet, así que 
 - **Administración:** registra pagos, clientes, planes, bebidas, frases y usuarios de caja.
 - **Contraseña olvidada:** en *Olvidé mi contraseña* el cliente recibe un código por correo y crea una nueva. Si no le llega, administración genera uno en *Clientes → Olvidó su clave*.
 - La membresía se paga una vez al año, solo en caja, y se activa al registrar el pago. Vale hasta el 31 de diciembre; lo pagado en diciembre cubre todo el año siguiente. Al vencer, la app del cliente se bloquea hasta que la active otra vez.
+- **Cumpleaños:** ese día el cliente recibe un mensaje del Abuelo Juan con música al abrir la app. Administración ve las fechas en *Cumpleaños* y marca la cortesía, una vez al año por persona: caja el mismo día, administración hasta 7 días después.
 
 ## Seguridad
 
@@ -33,14 +34,17 @@ personal.html         app del personal
 css/cliente.css       diseño café de la app de clientes
 css/personal.css      diseño café del panel del personal
 assets/tazas          tazas dibujadas para la app
+assets/audio          vals de cumpleaños; se puede cambiar por otra grabación
 js/config.js          dirección del servidor
 js/api.js             conexión con el servidor
 js/comun.js           funciones compartidas
 js/cliente.js         pantallas del cliente
 js/personal.js        caja y administración
+js/fiesta.js          sorpresa de cumpleaños
 js/qr.js              generador de códigos QR
 js/stir.js            animación de la taza
-database/01_base.sql  base de datos completa (Supabase / PostgreSQL)
+herramientas          partitura con la que se generó el vals
+database              base de datos (Supabase / PostgreSQL), en orden numérico
 supabase/functions    envío del código por correo
 iniciar.ps1           abre la app en esta computadora para hacer pruebas
 ```

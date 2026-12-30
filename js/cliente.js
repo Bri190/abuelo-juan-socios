@@ -51,6 +51,7 @@ const Cliente = (() => {
     }
     marco(seccion in vistas ? seccion : 'inicio');
     avisoActivada();
+    if (!estado.solicitud) Fiesta.alEntrar(estado.cliente, estado.cumple);
     if (!estado.membresia && !['historial', 'perfil', 'membresia'].includes(seccion)) return bloqueo();
     if (estado.membresia) App.alVencer = () => App.navegar();
     try { await vista(sub); } catch (e) { if (e.codigo === 'red') aviso(e.message, true); else if (e.codigo !== 'sin_sesion') throw e; }
@@ -67,7 +68,7 @@ const Cliente = (() => {
     const vencio = estado.membresia && ahora() > estado.membresia.vence;   // terminó el año con la app abierta
     const { pulso } = await api('cliente/pulso');
     if (pulso === estado.pulso && !vencio) return;
-    const firma = e => JSON.stringify([e.beneficio, e.membresia, e.pendiente, e.siguiente, e.solicitud, e.frase && e.frase.fecha, e.cliente]);
+    const firma = e => JSON.stringify([e.beneficio, e.membresia, e.pendiente, e.siguiente, e.solicitud, e.frase && e.frase.fecha, e.cliente, e.cumple]);
     const antes = firma(estado);
     await traerEstado();
     if (firma(estado) !== antes && !App.enUso() && !document.querySelector('#revolver[data-girando]')) App.navegar();
@@ -113,12 +114,13 @@ const Cliente = (() => {
     const titulo = p ? 'Solo falta tu pago en caja' : e.anterior ? `Tu membresía ${e.anterior} terminó` : 'Activa tu membresía';
     const texto = p ? `Acércate a caja con tu cédula y paga ${plan ? dinero(plan.precio) : ''} por tu membresía ${esc(planNombre(p.plan))}. La app se desbloquea sola en ese momento.`
       : `${e.anterior ? 'Actívala otra vez para seguir disfrutando' : 'Con ella tienes'} una bebida cada día. Se paga una sola vez y te sirve hasta el 31 de diciembre de ${e.anioDePago}.`;
-    vista().innerHTML = `<section class="bloqueado seccion">
+    vista().innerHTML = `${tarjetaCumple()}<section class="bloqueado seccion">
         <svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="#F0C48A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2"/></svg>
         <h1>${titulo}</h1><p class="nota">${texto}</p>
         <a class="btn ${p ? 'sobre-azul' : ''}" href="#/membresia">${p ? 'Cambiar de plan' : 'Activar mi membresía'}</a>
       </section>
       <section class="seccion"><a class="menu-local" href="${MENU_LOCAL}" target="_blank" rel="noopener"><div><span class="etiqueta">Cafetería & Parrillada</span><h3>Ver el menú del local</h3></div><span class="flecha" aria-hidden="true">↗</span></a></section>`;
+    activarCumple();
   }
 
   // ======================= ACCESO =======================
@@ -231,6 +233,14 @@ const Cliente = (() => {
     });
   }
   // ======================= INICIO =======================
+  // el día de su cumpleaños
+  function tarjetaCumple() {
+    const q = estado.cumple; if (!q) return '';
+    const picado = '<div class="picado" aria-hidden="true">' + [...Array(9)].map((_, i) => `<svg viewBox="0 0 60 70" style="--i:${i}"><path fill="${['#F3E6D4', '#D79B55', '#0E283D'][i % 3]}" fill-rule="evenodd" d="M2 0H58V54L51 66 44 54 37 66 30 54 23 66 16 54 9 66 2 54ZM30 16l10 12-10 12-10-12z"/></svg>`).join('') + '</div>';
+    return `<section class="cumple-card">${picado}<h2>¡Feliz cumpleaños, ${esc(estado.cliente.nombres.split(' ')[0])}!</h2><p>${!q.cortesia ? 'El Abuelo Juan te dejó un mensaje.' : q.entregada ? 'Ya disfrutaste tu cortesía. Qué gusto celebrarte.' : 'Hoy la casa invita: pasa por tu cortesía con tu cédula.'}</p><button class="btn" id="ver-sorpresa">Ver mi sorpresa</button></section>`;
+  }
+  const activarCumple = () => { const b = $('#ver-sorpresa'); if (b) b.onclick = () => Fiesta.abrir({ nombre: estado.cliente.nombres.split(' ')[0], cumple: estado.cumple }); };
+
   // tarjeta de "hoy": código por mostrar o cuánto falta para la próxima bebida
   function tarjetaHoy() {
     const e = estado, b = e.beneficio, s = e.solicitud;
@@ -249,6 +259,7 @@ const Cliente = (() => {
     const libre = e.beneficio.disponible && !e.solicitud;
     vista().innerHTML = `
       ${renovar ? `<div class="aviso-renovar"><p><b>Tu membresía termina en ${diasFin} ${diasFin === 1 ? 'día' : 'días'}.</b> ${e.siguiente ? 'Tu renovación está pendiente de pago en caja.' : `Renuévala para ${m.anio + 1} y sigue con tu café sin pausas.`}</p><a class="btn azul chico" href="#/membresia">Renovar</a></div>` : ''}
+      ${tarjetaCumple()}
       ${tarjetaHoy()}
       <div class="titulo-hoy" ${libre ? '' : 'style="margin-top:30px"'}><div><h2>${libre ? '¿Qué tomas hoy?' : 'Nuestra barra'}</h2><p>${libre ? 'Tu bebida está lista.' : e.solicitud ? 'Tu bebida de hoy ya está elegida.' : 'Mañana eliges otra vez.'}</p></div><span class="socio-pill">Socio ${esc(m.planNombre)}</span></div>
       <div class="barra">${e.catalogo.map(b => {
@@ -272,6 +283,7 @@ const Cliente = (() => {
           <span class="flecha" aria-hidden="true">↗</span>
         </a>
       </section>`;
+    activarCumple();
     App.alVencer = () => App.navegar();
   }
 
